@@ -175,3 +175,26 @@ export async function reviewAdminWalletOpening(args: {
   });
   if (error) throw new Error(error.message);
 }
+
+/**
+ * "Segna pagata" su una singola pensione (RPC settle_booking): registra l'incasso solo
+ * per quella prenotazione. Se si incassa meno del suo importo la differenza è uno
+ * sconto, se di più resta come credito. Annullabile dallo storico movimenti.
+ */
+export async function settleAdminBooking(args: {
+  bookingId: string;
+  amountEur: number;
+  staffUserId: string;
+}): Promise<{ paymentId: string; amountEur: number }> {
+  const amount = Number(args.amountEur);
+  if (!Number.isFinite(amount) || amount < 0) throw new Error('Importo non valido.');
+
+  const { data, error } = await supabaseAdmin.rpc('settle_booking', {
+    p_booking_id: args.bookingId,
+    p_amount_eur: amount,
+    p_staff_id: args.staffUserId,
+  });
+  if (error) throw new Error(error.message ?? 'Impossibile registrare il pagamento.');
+  const row = (data ?? null) as { id?: string; amount_eur?: number | string } | null;
+  return { paymentId: String(row?.id ?? ''), amountEur: Number(row?.amount_eur ?? amount) };
+}

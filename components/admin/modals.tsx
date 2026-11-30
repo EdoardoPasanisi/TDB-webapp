@@ -330,7 +330,48 @@ export function BookingDetailModal({
   const [deleting, setDeleting] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [payOpen, setPayOpen] = useState(false);
+  const [payAmount, setPayAmount] = useState('');
+  const [paySubmitting, setPaySubmitting] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
   const confirm = useConfirm();
+
+  const currentStatus = detail?.status ?? item?.status;
+  const canMarkPaid =
+    canManage &&
+    detail?.kind === 'PENSIONE' &&
+    (detail.status === 'CONFIRMED' || detail.status === 'COMPLETED');
+
+  const openPay = () => {
+    setPayError(null);
+    setPayAmount(Math.max(0, Number(detail?.totalPrice ?? 0)).toFixed(2));
+    setPayOpen(true);
+  };
+
+  // "Segna pagata" solo su questa pensione: il saldo scende solo del suo importo.
+  const handlePay = async () => {
+    if (!detail) return;
+    const amount = Number(String(payAmount).replace(',', '.'));
+    if (!Number.isFinite(amount) || amount < 0) {
+      setPayError('Inserisci un importo valido.');
+      return;
+    }
+    setPaySubmitting(true);
+    setPayError(null);
+    try {
+      await fetchAdminJson(`/api/admin/bookings/pensione/${detail.id}/pay`, {
+        method: 'POST',
+        body: JSON.stringify({ amountEur: amount }),
+      });
+      setPayOpen(false);
+      setReloadKey((key) => key + 1);
+      onDeleted?.();
+    } catch (err) {
+      setPayError(humanizeErrorMessage(err, 'Impossibile registrare il pagamento.'));
+    } finally {
+      setPaySubmitting(false);
+    }
+  };
 
   const handleDelete = async () => {
     if (!item) return;
@@ -338,7 +379,7 @@ export function BookingDetailModal({
       keyword: 'ELIMINA',
       title: 'Elimina prenotazione',
       message:
-        item.status === 'PAID'
+        currentStatus === 'PAID'
           ? 'Questa prenotazione risulta già PAGATA: eliminandola, l’importo pagato resta al cliente come credito sul saldo (da usare per la prossima prenotazione o da restituire). La prenotazione e i suoi movimenti vengono eliminati del tutto. Non si può annullare.'
           : 'La prenotazione viene eliminata del tutto, insieme ai suoi movimenti del saldo; se era a pacchetto, il credito torna al cliente. Non si può annullare.',
     });
@@ -420,6 +461,11 @@ export function BookingDetailModal({
                         >
                           Modifica
                         </Button>
+                        {canMarkPaid ? (
+                          <Button type="button" variant="primary" className="ui-btnCompact" onClick={openPay}>
+                            Segna pagata
+                          </Button>
+                        ) : null}
                         {detail.kind === 'PENSIONE' ? (
                           <Button
                             type="button"
@@ -796,6 +842,55 @@ export function BookingDetailModal({
                     onDeleted?.();
                   }}
                 />
+
+                <ModalFrame
+                  open={payOpen}
+                  title="Pagamento di questa pensione"
+                  onClose={() => setPayOpen(false)}
+                  maxWidthClassName="sm:max-w-md"
+                >
+                  <div className="space-y-4">
+                    <div className="ui-muted">
+                      Importo della prenotazione:{' '}
+                      <span className="font-[var(--font-weight-bold)]">{formatEuro(detail.totalPrice ?? 0)}</span>. Il
+                      pagamento vale solo per questa pensione: le altre prenotazioni del cliente restano da pagare. Se
+                      incassi meno, la differenza viene registrata come sconto; se incassi di più, resta come credito.
+                    </div>
+                    <div className="space-y-1">
+                      <label className="ui-muted">Importo incassato (€)</label>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="0.01"
+                        value={payAmount}
+                        onChange={(event) => setPayAmount(event.target.value)}
+                        className="ui-control ui-input"
+                      />
+                    </div>
+                    {payError ? <div className="ui-error">{payError}</div> : null}
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="ui-btnCompact"
+                        onClick={() => setPayOpen(false)}
+                        disabled={paySubmitting}
+                      >
+                        Annulla
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        className="ui-btnCompact"
+                        onClick={() => void handlePay()}
+                        disabled={paySubmitting}
+                      >
+                        {paySubmitting ? 'Registrazione…' : 'Conferma pagamento'}
+                      </Button>
+                    </div>
+                  </div>
+                </ModalFrame>
               </>
             );
           })()
