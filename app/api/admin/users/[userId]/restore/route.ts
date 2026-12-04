@@ -14,9 +14,9 @@ export async function POST(
 
     const { userId } = await context.params;
     const normalizedUserId = assertUuid(userId, 'Utente');
-    await setAdminUserDeleted(normalizedUserId, false);
+    const warnings = await setAdminUserDeleted(normalizedUserId, false);
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, warnings });
   } catch (error) {
     return adminErrorResponse(error);
   }

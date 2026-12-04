@@ -254,7 +254,10 @@ export function DogDetailModal({
           <div className="grid gap-3 sm:grid-cols-2">
             <SummaryBlock label="Razza" value={detail.dog.breed ?? '—'} />
             <SummaryBlock label="Taglia" value={detail.dog.size_category ?? '—'} />
-            <SummaryBlock label="Microchip" value={detail.dog.microchip ?? '—'} />
+            <SummaryBlock
+                    label="Microchip"
+                    value={detail.dog.microchip ?? (detail.dog.archived_microchip ? `${detail.dog.archived_microchip} (archiviato)` : '—')}
+                  />
             <SummaryBlock
               label="Proprietario"
               value={

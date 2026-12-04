@@ -89,17 +89,71 @@ export async function createAdminUser(args: {
   return { userId, profile: profileData as Profile, tempPassword: generated ? password : null };
 }
 
-export async function setAdminUserDeleted(userId: string, deleted: boolean): Promise<void> {
-  const { error } = await supabaseAdmin
-    .from('profiles')
-    .update({ deleted_at: deleted ? new Date().toISOString() : null })
-    .eq('user_id', userId);
+// Email fittizia di un cliente eliminato: libera quella vera per una nuova registrazione.
+export function deletedPlaceholderEmail(userId: string): string {
+  return `deleted-${userId}@deleted.tenutadelbarone.invalid`;
+}
+
+// Soft-delete / ripristino. I dati storici (prenotazioni, pagamenti, saldo, cani) restano,
+// ma i dati unici vengono liberati così non bloccano nuovi account o nuovi cani:
+// microchip → dogs.archived_microchip, email di accesso → indirizzo fittizio (l'originale
+// resta in profiles.deleted_auth_email), login Google/Apple scollegati. Vedi la migration
+// 20261204000000_release_deleted_identifiers.sql.
+// Ritorna gli avvisi da mostrare allo staff (es. al ripristino l'email o un chip sono già usati).
+export async function setAdminUserDeleted(userId: string, deleted: boolean): Promise<string[]> {
+  const { data, error } = await supabaseAdmin.rpc('set_user_soft_deleted', {
+    p_user_id: userId,
+    p_deleted: deleted,
+  });
   if (error) throw new Error(error.message);
 
-  // Blocca/sblocca l'accesso all'app per l'utente soft-deleted.
-  await supabaseAdmin.auth.admin
-    .updateUserById(userId, { ban_duration: deleted ? '876000h' : 'none' })
-    .catch(() => undefined);
+  const result = (data ?? {}) as { auth_email?: string | null; chip_conflicts?: string[] | null };
+  const savedEmail = String(result.auth_email ?? '').trim();
+  const warnings: string[] = [];
+
+  if (deleted) {
+    const { error: authError } = await supabaseAdmin.auth.admin.updateUserById(userId, {
+      ban_duration: '876000h',
+      email: deletedPlaceholderEmail(userId),
+      email_confirm: true,
+    });
+    if (authError) throw new Error(authError.message);
+    // Un eventuale trigger auth→profiles non deve far perdere l'email vera nel profilo.
+    if (savedEmail) {
+      await supabaseAdmin
+        .from('profiles')
+        .update({ email: savedEmail })
+        .eq('user_id', userId)
+        .eq('email', deletedPlaceholderEmail(userId));
+    }
+    return warnings;
+  }
+
+  const { error: unbanError } = await supabaseAdmin.auth.admin.updateUserById(userId, { ban_duration: 'none' });
+  if (unbanError) throw new Error(unbanError.message);
+
+  if (savedEmail) {
+    const { error: emailError } = await supabaseAdmin.auth.admin.updateUserById(userId, {
+      email: savedEmail,
+      email_confirm: true,
+    });
+    if (emailError) {
+      warnings.push(
+        `L’email ${savedEmail} è già usata da un altro account: il cliente è ripristinato ma non può accedere finché non gli assegni un’altra email.`
+      );
+    } else {
+      await supabaseAdmin.from('profiles').update({ deleted_auth_email: null }).eq('user_id', userId);
+    }
+  }
+
+  const conflicts = (result.chip_conflicts ?? []).filter(Boolean);
+  if (conflicts.length > 0) {
+    warnings.push(
+      `Microchip già registrato su un altro pet, lasciato in archivio per: ${conflicts.join(', ')}.`
+    );
+  }
+
+  return warnings;
 }
 
 export async function hardDeleteAdminUser(userId: string): Promise<void> {

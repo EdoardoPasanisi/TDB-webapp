@@ -287,7 +287,10 @@ export function DogsTab({ canManage }: { canManage: boolean }) {
                   <SummaryBlock label="Razza" value={detail.dog.breed ?? '—'} />
                   <SummaryBlock label="Taglia" value={detail.dog.size_category ?? '—'} />
                   <SummaryBlock label="Sesso" value={formatDogSexLabel(detail.dog.sex) ?? '—'} />
-                  <SummaryBlock label="Microchip" value={detail.dog.microchip ?? '—'} />
+                  <SummaryBlock
+                    label="Microchip"
+                    value={detail.dog.microchip ?? (detail.dog.archived_microchip ? `${detail.dog.archived_microchip} (archiviato)` : '—')}
+                  />
                   <SummaryBlock label="Data nascita" value={detail.dog.birth_date ? formatDateTime(detail.dog.birth_date) : '—'} />
                   <SummaryBlock
                     label="Temperamento"

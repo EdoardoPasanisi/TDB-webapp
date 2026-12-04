@@ -30,6 +30,9 @@ export type Dog = {
   sex: DogSex | null;
 
   microchip: string | null;
+  // Chip di un cane archiviato o di un cliente eliminato: resta consultabile ma non blocca
+  // la registrazione dello stesso microchip su un altro pet (solo gestionale).
+  archived_microchip?: string | null;
   birth_date: string | null;
   notes: string | null;
 

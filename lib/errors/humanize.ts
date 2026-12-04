@@ -129,7 +129,7 @@ export function humanizeErrorMessage(
     {
       match: [/dogs_microchip_key/i],
       message:
-        'Questo microchip è già registrato su un altro pet (anche archiviato). Contatta la struttura per sistemarlo.',
+        'Questo microchip è già registrato su un altro pet. Contatta la struttura per sistemarlo.',
     },
     {
       match: [/duplicate key value/i, /already exists/i],

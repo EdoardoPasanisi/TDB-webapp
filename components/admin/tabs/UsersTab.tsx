@@ -342,7 +342,8 @@ export function UsersTab({ canManage }: { canManage: boolean }) {
     const ok = await confirm({
       keyword: 'ELIMINA',
       title: 'Elimina cliente',
-      message: 'Il cliente verrà spostato tra gli eliminati: non potrà più accedere. Cani e storico restano consultabili.',
+      message:
+        'Il cliente verrà spostato tra gli eliminati: non potrà più accedere. Cani, prenotazioni e pagamenti restano consultabili; email e microchip vengono liberati, così può registrarsi di nuovo (anche con gli stessi dati).',
     });
     if (!ok) return;
     setUserActionBusy(true);
@@ -397,12 +398,18 @@ export function UsersTab({ canManage }: { canManage: boolean }) {
     if (!selectedUserId) return;
     setUserActionBusy(true);
     try {
-      await fetchAdminJson(`/api/admin/users/${selectedUserId}/restore`, {
-        method: 'POST',
-        body: JSON.stringify({}),
-      });
+      const result = await fetchAdminJson<{ ok: boolean; warnings?: string[] }>(
+        `/api/admin/users/${selectedUserId}/restore`,
+        {
+          method: 'POST',
+          body: JSON.stringify({}),
+        }
+      );
       setSelectedUserId(null);
       await loadUsers();
+      if (result?.warnings?.length) {
+        setError(`Cliente ripristinato, ma: ${result.warnings.join(' ')}`);
+      }
     } catch (err) {
       setError(humanizeErrorMessage(err, 'Non siamo riusciti a ripristinare il cliente.'));
     } finally {
@@ -669,7 +676,7 @@ export function UsersTab({ canManage }: { canManage: boolean }) {
                         <button type="button" className="w-full text-left" onClick={() => setSelectedDogId(dog.id)}>
                           <div className="ui-body font-[var(--font-weight-semibold)] underline-offset-2 hover:underline">{dog.name}</div>
                           <div className="ui-muted">{dog.breed ?? 'Razza non specificata'}</div>
-                          <div className="ui-muted">Microchip: {dog.microchip ?? '—'}</div>
+                          <div className="ui-muted">Microchip: {dog.microchip ?? (dog.archived_microchip ? `${dog.archived_microchip} (archiviato)` : '—')}</div>
                         </button>
                         {buildRequiredDogMissing(dog).length ? (
                           <div className="ui-muted">Dati mancanti: {buildRequiredDogMissing(dog).join(', ')}</div>
