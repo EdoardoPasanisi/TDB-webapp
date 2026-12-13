@@ -11,6 +11,7 @@ export default function PensioneClient() {
     saving,
     error,
     blockedMessage,
+    blockedAccommodationKeys,
     missingRequiredFields,
     missingPetFields,
     dogs,
@@ -61,6 +62,7 @@ export default function PensioneClient() {
       title={`Prenotazione pensione${editingBookingId ? ' (modifica)' : ''}`}
       error={error}
       blockedMessage={blockedMessage}
+      blockedAccommodationKeys={blockedAccommodationKeys}
       missingRequiredFields={missingRequiredFields}
       missingPetFields={missingPetFields}
       saving={saving}

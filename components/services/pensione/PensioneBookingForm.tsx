@@ -29,6 +29,8 @@ type Props = {
   title: string;
   error: string | null;
   blockedMessage?: string | null;
+  /** Alloggi chiusi dallo staff nel periodo scelto: non selezionabili. */
+  blockedAccommodationKeys?: string[];
   missingRequiredFields: string[];
   missingPetFields: string[];
   saving: boolean;
@@ -188,6 +190,7 @@ export function PensioneBookingForm(props: Props) {
     title,
     error,
     blockedMessage,
+    blockedAccommodationKeys = [],
     missingRequiredFields,
     missingPetFields,
     saving,
@@ -690,14 +693,27 @@ export function PensioneBookingForm(props: Props) {
 	                      onChange={(e) => onUpdatePerDogField(dogId, 'accommodationType', e.target.value)}
 	                      className="ui-control ui-select"
 	                    >
-	                      {accommodationOptionsForSpecies(accommodationCatalog, dog.species ?? 'DOG').map((item) => (
-	                        <option key={item.key} value={item.key}>
-	                          {/* Prezzo a cane già scontato per il numero di pet selezionati. */}
-	                          {item.label} — {accommodationPricePerDay(accommodationCatalog, item.key, selectedDogIds.length)}€/giorno
-	                        </option>
-	                      ))}
+	                      {accommodationOptionsForSpecies(accommodationCatalog, dog.species ?? 'DOG').map((item) => {
+	                        const unavailable = blockedAccommodationKeys.includes(item.key);
+	                        return (
+	                          <option key={item.key} value={item.key} disabled={unavailable}>
+	                            {/* Prezzo a cane già scontato per il numero di pet selezionati. */}
+	                            {item.label} — {unavailable
+	                              ? 'non disponibile nel periodo'
+	                              : `${accommodationPricePerDay(accommodationCatalog, item.key, selectedDogIds.length)}€/giorno`}
+	                          </option>
+	                        );
+	                      })}
 	                    </select>
 	                  </Field>
+
+	                  {blockedAccommodationKeys.includes(form.accommodationType) ? (
+	                    <div className="ui-alertWarn">
+	                      <p className="ui-body">
+	                        {accommodation?.label ?? 'Questo alloggio'} non è disponibile nel periodo selezionato: scegli un altro alloggio.
+	                      </p>
+	                    </div>
+	                  ) : null}
 
 	                  {climatePrice > 0 ? (
 	                    <div className="ui-muted">Climatizzazione inclusa: +{climatePrice}€/giorno</div>

@@ -27,6 +27,8 @@ export async function GET(request: Request) {
       blocked: conflict.blocked,
       periods: conflict.periods,
       message: conflict.blocked ? formatBlockedPeriodsMessage(conflict.periods) : null,
+      // Alloggi chiusi nel periodo: il form li disattiva e avvisa se sono già scelti.
+      accommodationBlocks: conflict.accommodationBlocks,
     });
   } catch (error) {
     if (error instanceof RouteAuthError) {

@@ -36,6 +36,11 @@ import {
   validateTimeWindow,
 } from '../utils';
 import { findHolidayTransitError, type ClosedDayOverride } from '../holidays';
+import {
+  formatBlockedAccommodationsMessage,
+  selectedAccommodationBlocks,
+  type AccommodationBlockPeriod,
+} from '../accommodationBlocks';
 
 type TaxiDistanceState = {
   loading: boolean;
@@ -243,6 +248,8 @@ export function usePensioneBooking() {
 
   // Blocco periodi pensione: messaggio "niente posto" per il periodo selezionato.
   const [blockedMessage, setBlockedMessage] = useState<string | null>(null);
+  // Alloggi chiusi dallo staff nel periodo selezionato.
+  const [accommodationBlocks, setAccommodationBlocks] = useState<AccommodationBlockPeriod[]>([]);
 
   // Form per-cane
   const [rawPerDogForm, setPerDogForm] = useState<Record<string, PerDogForm>>({});
@@ -476,7 +483,10 @@ export function usePensioneBooking() {
     let cancelled = false;
     const timer = window.setTimeout(async () => {
       if (!isISO(startDate) || !isISO(endDate) || endDate < startDate) {
-        if (!cancelled) setBlockedMessage(null);
+        if (!cancelled) {
+          setBlockedMessage(null);
+          setAccommodationBlocks([]);
+        }
         return;
       }
       try {
@@ -485,16 +495,20 @@ export function usePensioneBooking() {
           { credentials: 'include', cache: 'no-store' }
         );
         const json = (await res.json().catch(() => null)) as
-          | { blocked?: boolean; message?: string | null }
+          | { blocked?: boolean; message?: string | null; accommodationBlocks?: AccommodationBlockPeriod[] }
           | null;
         if (cancelled) return;
+        setAccommodationBlocks(res.ok && Array.isArray(json?.accommodationBlocks) ? json.accommodationBlocks : []);
         if (res.ok && json?.blocked) {
           setBlockedMessage(json.message ?? 'Non c’è posto in pensione per il periodo selezionato.');
         } else {
           setBlockedMessage(null);
         }
       } catch {
-        if (!cancelled) setBlockedMessage(null);
+        if (!cancelled) {
+          setBlockedMessage(null);
+          setAccommodationBlocks([]);
+        }
       }
     }, 350);
 
@@ -649,6 +663,24 @@ export function usePensioneBooking() {
     [isSingleDog, dogs, selectedDogIds],
   );
 
+  // Alloggio scelto chiuso nel periodo: avviso e invio disattivato finché non si cambia.
+  const accommodationMessage = useMemo(
+    () =>
+      formatBlockedAccommodationsMessage(
+        selectedAccommodationBlocks(
+          accommodationBlocks,
+          effectiveSelectedDogIds.map((id) => perDogForm[id]?.accommodationType).filter(Boolean)
+        ),
+        catalog
+      ),
+    [accommodationBlocks, effectiveSelectedDogIds, perDogForm, catalog]
+  );
+  const availabilityMessage = periodMessage ?? accommodationMessage;
+  const blockedAccommodationKeys = useMemo(
+    () => Array.from(new Set(accommodationBlocks.map((block) => block.key))),
+    [accommodationBlocks]
+  );
+
   const toggleDogSelection = useCallback(
     (dogId: string) => {
       if (isSingleDog) return;
@@ -776,7 +808,7 @@ export function usePensioneBooking() {
     if (endDate < startDate)
       return setError('La data di partenza deve essere uguale o successiva alla data di arrivo.');
 
-    if (periodMessage) return setError(periodMessage);
+    if (availabilityMessage) return setError(availabilityMessage);
 
     if (!departureTime) {
       return setError(
@@ -909,7 +941,7 @@ export function usePensioneBooking() {
     notes,
     editingBookingId,
     draftKey,
-    periodMessage,
+    availabilityMessage,
     loadMissingRequiredProfileFields,
     router,
   ]);
@@ -944,7 +976,8 @@ export function usePensioneBooking() {
     loading: loading || loadingEdit,
     saving,
     error,
-    blockedMessage: periodMessage,
+    blockedMessage: availabilityMessage,
+    blockedAccommodationKeys,
     missingRequiredFields,
     missingPetFields,
 

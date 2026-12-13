@@ -32,6 +32,8 @@ import {
 } from '@/components/admin/shared';
 import { useConfirm } from '@/components/admin/ConfirmProvider';
 import { AccommodationsSection } from '@/components/admin/AccommodationsSection';
+import { findAccommodation } from '@/lib/services/pensione/accommodations';
+import { useAccommodationCatalog } from '@/lib/services/pensione/hooks/useAccommodationCatalog';
 import { ClosedDaysSection } from '@/components/admin/ClosedDaysSection';
 import { BreedCombobox } from '@/components/dogs/BreedCombobox';
 import { Button } from '@/components/ui/Button';
@@ -87,15 +89,17 @@ export function ConfigTab({
   const [deletingSlot, setDeletingSlot] = useState(false);
   const [savingStaff, setSavingStaff] = useState(false);
 
-  // Blocco prenotazioni pensione (per periodo, per tutti o per razze).
+  // Blocco prenotazioni pensione (per periodo: per tutti, per razze o per alloggio).
+  const { catalog: accommodationCatalog } = useAccommodationCatalog('admin');
   const [blocks, setBlocks] = useState<PensioneBlockRecord[]>([]);
   const [blocksState, setBlocksState] = useState<LoadState>('loading');
   const [blockForm, setBlockForm] = useState<{
     blockId: string;
     startDate: string;
     endDate: string;
-    scope: 'ALL' | 'BREEDS';
+    scope: 'ALL' | 'BREEDS' | 'ACCOMMODATIONS';
     breeds: string[];
+    accommodations: string[];
     notes: string;
   }>({
     blockId: '',
@@ -103,6 +107,7 @@ export function ConfigTab({
     endDate: todayIso(),
     scope: 'ALL',
     breeds: [],
+    accommodations: [],
     notes: '',
   });
   const [blockBreedInput, setBlockBreedInput] = useState('');
@@ -591,6 +596,7 @@ export function ConfigTab({
       endDate: selectedDayKey,
       scope: 'ALL',
       breeds: [],
+      accommodations: [],
       notes: '',
     });
     setBlockBreedInput('');
@@ -604,6 +610,7 @@ export function ConfigTab({
       endDate: block.endDate,
       scope: block.scope,
       breeds: block.breeds,
+      accommodations: block.accommodations,
       notes: block.notes ?? '',
     });
     setBlockBreedInput('');
@@ -618,6 +625,23 @@ export function ConfigTab({
         : { ...current, breeds: [...current.breeds, trimmed] }
     );
     setBlockBreedInput('');
+  };
+
+  const toggleBlockAccommodation = (key: string) => {
+    setBlockForm((current) => ({
+      ...current,
+      accommodations: current.accommodations.includes(key)
+        ? current.accommodations.filter((item) => item !== key)
+        : [...current.accommodations, key],
+    }));
+  };
+
+  const accommodationLabel = (key: string) => findAccommodation(accommodationCatalog, key)?.label ?? key;
+
+  const describeBlockScope = (block: PensioneBlockRecord) => {
+    if (block.scope === 'BREEDS') return `Razze: ${block.breeds.join(', ')}`;
+    if (block.scope === 'ACCOMMODATIONS') return `Alloggi: ${block.accommodations.map(accommodationLabel).join(', ')}`;
+    return 'Tutti i clienti';
   };
 
   const removeBlockBreed = (value: string) => {
@@ -637,6 +661,10 @@ export function ConfigTab({
       setError('Seleziona almeno una razza da bloccare oppure scegli “Tutti”.');
       return;
     }
+    if (blockForm.scope === 'ACCOMMODATIONS' && blockForm.accommodations.length === 0) {
+      setError('Seleziona almeno un alloggio da bloccare oppure scegli “Tutti”.');
+      return;
+    }
 
     setSavingBlock(true);
     setError(null);
@@ -649,6 +677,7 @@ export function ConfigTab({
           endDate: blockForm.endDate,
           scope: blockForm.scope,
           breeds: blockForm.breeds,
+          accommodations: blockForm.accommodations,
           notes: blockForm.notes || null,
         }),
       });
@@ -691,7 +720,12 @@ export function ConfigTab({
     id: block.id,
     startAtIso: `${block.startDate}T00:00:00`,
     endAtIso: `${block.endDate}T00:00:00`,
-    label: block.scope === 'ALL' ? 'Pensione chiusa' : `Pensione chiusa (${block.breeds.join(', ')})`,
+    label:
+      block.scope === 'ALL'
+        ? 'Pensione chiusa'
+        : block.scope === 'BREEDS'
+          ? `Pensione chiusa (${block.breeds.join(', ')})`
+          : `Alloggi chiusi (${block.accommodations.map(accommodationLabel).join(', ')})`,
     colorClass: '',
   }));
 
@@ -1128,7 +1162,7 @@ export function ConfigTab({
         <CardContent className="space-y-3">
           <SectionHeader
             title="Blocco prenotazioni pensione"
-            subtitle="Chiudi le prenotazioni pensione per un periodo, per tutti i clienti oppure solo per alcune razze. Se un cliente ha anche un solo cane di razza bloccata, non potrà prenotare per nessuno dei suoi cani in quel periodo."
+            subtitle="Chiudi le prenotazioni pensione per un giorno o un periodo: per tutti i clienti, solo per alcune razze oppure solo per alcuni alloggi. Se un cliente ha anche un solo cane di razza bloccata, non potrà prenotare per nessuno dei suoi cani in quel periodo. Un alloggio bloccato non è selezionabile, gli altri restano prenotabili."
           />
 
           {blocksState === 'loading' ? (
@@ -1172,7 +1206,7 @@ export function ConfigTab({
                                 {formatDateTime(block.startDate)} → {formatDateTime(block.endDate)}
                               </div>
                               <div className="ui-muted mt-1">
-                                {block.scope === 'ALL' ? 'Tutti i clienti' : `Razze: ${block.breeds.join(', ')}`}
+                                {describeBlockScope(block)}
                               </div>
                               {block.notes ? <div className="ui-muted mt-1">{block.notes}</div> : null}
                             </button>
@@ -1187,7 +1221,7 @@ export function ConfigTab({
                 <CardContent className="space-y-3">
                   <SectionHeader
                     title={blockForm.blockId ? 'Modifica blocco' : 'Aggiungi blocco'}
-                    subtitle="Seleziona il periodo e scegli se bloccare tutti i clienti o solo alcune razze."
+                    subtitle="Seleziona il periodo (per un solo giorno metti la stessa data) e scegli se bloccare tutto, alcune razze o alcuni alloggi."
                   />
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1239,8 +1273,45 @@ export function ConfigTab({
                       >
                         Per razze
                       </button>
+                      <button
+                        type="button"
+                        className={cx('admin-tabButton admin-choiceButton', blockForm.scope === 'ACCOMMODATIONS' && 'admin-tabButton--active')}
+                        onClick={() => setBlockForm((current) => ({ ...current, scope: 'ACCOMMODATIONS' }))}
+                        disabled={savingBlock || deletingBlock}
+                      >
+                        Per alloggio
+                      </button>
                     </div>
                   </div>
+
+                  {blockForm.scope === 'ACCOMMODATIONS' ? (
+                    <div className="space-y-2">
+                      <label className="ui-label">Alloggi da bloccare</label>
+                      <div className="admin-choiceGrid">
+                        {accommodationCatalog
+                          .filter((item) => item.active || blockForm.accommodations.includes(item.key))
+                          .map((item) => {
+                            const selected = blockForm.accommodations.includes(item.key);
+                            return (
+                              <button
+                                key={item.key}
+                                type="button"
+                                className={cx('admin-tabButton admin-choiceButton', selected && 'admin-tabButton--active')}
+                                onClick={() => toggleBlockAccommodation(item.key)}
+                                disabled={savingBlock || deletingBlock}
+                                aria-pressed={selected}
+                              >
+                                {item.label}
+                                {item.species === 'CAT' ? ' (gatti)' : ''}
+                              </button>
+                            );
+                          })}
+                      </div>
+                      {blockForm.accommodations.length === 0 ? (
+                        <div className="ui-muted">Seleziona almeno un alloggio.</div>
+                      ) : null}
+                    </div>
+                  ) : null}
 
                   {blockForm.scope === 'BREEDS' ? (
                     <div className="space-y-2">

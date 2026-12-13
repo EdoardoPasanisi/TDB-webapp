@@ -26,6 +26,10 @@ import {
   validateTimeWindow,
 } from '@/lib/services/pensione/utils';
 import { findHolidayTransitError } from '@/lib/services/pensione/holidays';
+import {
+  formatBlockedAccommodationsMessage,
+  selectedAccommodationBlocks,
+} from '@/lib/services/pensione/accommodationBlocks';
 import { loadClosedDayOverrides } from '@/lib/services/pensione/closedDaysServer';
 import type {
   AccommodationKey,
@@ -234,6 +238,18 @@ export async function POST(request: Request) {
     const accommodationError = findAccommodationSelectionError(catalog, ownedDogRows, input);
     if (accommodationError) {
       return NextResponse.json({ error: accommodationError }, { status: 400 });
+    }
+
+    // Alloggi chiusi dallo staff nel periodo (blocco "per alloggio").
+    const blockedAccommodationMessage = formatBlockedAccommodationsMessage(
+      selectedAccommodationBlocks(
+        blockConflict.accommodationBlocks,
+        input.selectedDogIds.map((dogId) => input.perDogForm[dogId]?.accommodationType ?? '')
+      ),
+      catalog
+    );
+    if (blockedAccommodationMessage) {
+      return NextResponse.json({ error: blockedAccommodationMessage }, { status: 400 });
     }
 
     const dogMap = new Map<string, DogLite>(

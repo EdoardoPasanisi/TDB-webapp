@@ -284,8 +284,9 @@ export function sanitizePensioneBlockInput(body: unknown): {
   blockId: string | null;
   startDate: string;
   endDate: string;
-  scope: 'ALL' | 'BREEDS';
+  scope: 'ALL' | 'BREEDS' | 'ACCOMMODATIONS';
   breeds: string[];
+  accommodations: string[];
   notes: string | null;
 } {
   if (!isPlainObject(body)) throw new Error('Payload blocco pensione non valido.');
@@ -296,10 +297,10 @@ export function sanitizePensioneBlockInput(body: unknown): {
   const { startDate, endDate } = sanitizeDateRangeInput(body.startDate, body.endDate);
 
   const scopeRaw = toTrimmedString(body.scope).toUpperCase();
-  if (scopeRaw !== 'ALL' && scopeRaw !== 'BREEDS') {
+  if (scopeRaw !== 'ALL' && scopeRaw !== 'BREEDS' && scopeRaw !== 'ACCOMMODATIONS') {
     throw new Error('Tipo di blocco non valido.');
   }
-  const scope = scopeRaw as 'ALL' | 'BREEDS';
+  const scope = scopeRaw as 'ALL' | 'BREEDS' | 'ACCOMMODATIONS';
 
   let breeds: string[] = [];
   if (scope === 'BREEDS') {
@@ -316,12 +317,27 @@ export function sanitizePensioneBlockInput(body: unknown): {
     }
   }
 
+  let accommodations: string[] = [];
+  if (scope === 'ACCOMMODATIONS') {
+    const rawList = Array.isArray(body.accommodations) ? body.accommodations : [];
+    accommodations = Array.from(
+      new Set(rawList.map((entry) => toTrimmedString(entry).toUpperCase()).filter(Boolean))
+    );
+    if (accommodations.length === 0) {
+      throw new Error('Seleziona almeno un alloggio da bloccare.');
+    }
+    if (accommodations.some((key) => !/^[A-Z0-9_]{1,48}$/.test(key))) {
+      throw new Error('Alloggio non valido.');
+    }
+  }
+
   return {
     blockId,
     startDate,
     endDate,
     scope,
     breeds,
+    accommodations,
     notes: sanitizeOptionalText(body.notes, 1000),
   };
 }
