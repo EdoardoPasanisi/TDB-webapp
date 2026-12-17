@@ -437,7 +437,7 @@ async function getServicePricingReference(args: { serviceKey: unknown }) {
         trekking: EXTRA_PRICES.TREKKING, // 30€ / 45 min
       },
       discountNote:
-        'Lo sconto multi-cane è già incluso nelle tariffe a scaglioni: chi porta più cani paga meno a testa. Non applicare sconti percentuali aggiuntivi.',
+        'Lo sconto multi-pet è già incluso nelle tariffe a scaglioni e vale solo tra pet della stessa specie: chi porta più cani (o più gatti) paga meno a testa, mentre un cane e un gatto pagano ciascuno la tariffa per 1 pet. Non applicare sconti percentuali aggiuntivi.',
       checkoutRule:
         'Il primo giorno si conta sempre. Il giorno di uscita non viene calcolato se il box viene liberato entro le 13:00; nel pomeriggio la giornata viene conteggiata per intero.',
     };

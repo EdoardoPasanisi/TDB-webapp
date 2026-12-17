@@ -417,7 +417,6 @@ function DogDetailInner() {
                 submitting={submitting}
                 submitError={error}
                 deleting={deleting}
-                lockSpecies
                 infoLocked={Boolean(dog.info_locked)}
                 onDelete={handleDelete}
                 onPhotoRemove={handleRemovePhoto}

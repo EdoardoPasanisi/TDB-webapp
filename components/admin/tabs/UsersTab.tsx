@@ -42,6 +42,7 @@ import {
 import { CreateUserModal } from '@/components/admin/CreateUserModal';
 import { WalletLedgerPanel } from '@/components/admin/WalletLedgerPanel';
 import { DogEditModal } from '@/components/admin/DogEditModal';
+import { petSpeciesLabel } from '@/data/petBreeds';
 import { AssignPassModal } from '@/components/admin/AssignPassModal';
 import { CreatePensioneBookingModal } from '@/components/admin/CreatePensioneBookingModal';
 import { useConfirm } from '@/components/admin/ConfirmProvider';
@@ -675,7 +676,9 @@ export function UsersTab({ canManage }: { canManage: boolean }) {
                       <CardContent className="space-y-1">
                         <button type="button" className="w-full text-left" onClick={() => setSelectedDogId(dog.id)}>
                           <div className="ui-body font-[var(--font-weight-semibold)] underline-offset-2 hover:underline">{dog.name}</div>
-                          <div className="ui-muted">{dog.breed ?? 'Razza non specificata'}</div>
+                          <div className="ui-muted">
+                            {petSpeciesLabel(dog.species, dog.species_other)} · {dog.breed ?? 'Razza non specificata'}
+                          </div>
                           <div className="ui-muted">Microchip: {dog.microchip ?? (dog.archived_microchip ? `${dog.archived_microchip} (archiviato)` : '—')}</div>
                         </button>
                         {buildRequiredDogMissing(dog).length ? (
@@ -690,7 +693,7 @@ export function UsersTab({ canManage }: { canManage: boolean }) {
                                 const ok = await confirm({
                                   keyword: 'MODIFICA',
                                   title: `Modifica ${dog.name}`,
-                                  message: 'Stai per modificare i dati di questo cane.',
+                                  message: `Stai per modificare i dati di questo pet (${petSpeciesLabel(dog.species, dog.species_other).toLowerCase()}).`,
                                 });
                                 if (ok) setEditingDog(dog);
                               }}

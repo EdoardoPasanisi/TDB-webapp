@@ -11,7 +11,7 @@ import {
   findAccommodation,
   type AccommodationCatalog,
 } from '@/lib/services/pensione/accommodations';
-import { computeGroomingPriceForDog, isSundayDate } from '@/lib/services/pensione/utils';
+import { computeGroomingPriceForDog, isSundayDate, sameSpeciesCounts } from '@/lib/services/pensione/utils';
 import { DogAvatar } from '@/components/dogs/DogAvatar';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -224,6 +224,9 @@ export function PensioneBookingForm(props: Props) {
     onSubmit,
     showCancelEdit,
   } = props;
+
+  // Fascia di prezzo per pet: conta solo i pet della stessa specie (cane + gatto = niente sconto).
+  const tierCounts = sameSpeciesCounts({ catalog: accommodationCatalog, selectedDogIds, dogs, perDogForm });
 
   const startIsSunday = isSundayDate(startDate);
   const endIsSunday = isSundayDate(endDate);
@@ -697,10 +700,10 @@ export function PensioneBookingForm(props: Props) {
 	                        const unavailable = blockedAccommodationKeys.includes(item.key);
 	                        return (
 	                          <option key={item.key} value={item.key} disabled={unavailable}>
-	                            {/* Prezzo a cane già scontato per il numero di pet selezionati. */}
+	                            {/* Prezzo a pet già scontato per il numero di pet della stessa specie. */}
 	                            {item.label} — {unavailable
 	                              ? 'non disponibile nel periodo'
-	                              : `${accommodationPricePerDay(accommodationCatalog, item.key, selectedDogIds.length)}€/giorno`}
+	                              : `${accommodationPricePerDay(accommodationCatalog, item.key, tierCounts.get(dogId) ?? 1)}€/giorno`}
 	                          </option>
 	                        );
 	                      })}

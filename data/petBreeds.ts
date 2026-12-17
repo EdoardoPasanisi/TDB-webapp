@@ -12,6 +12,13 @@ export const SIZE_ORDER: DogSize[] = ['toy', 'piccola', 'media', 'grande', 'giga
 // prezzi massimi (come se fosse gigante e molto difficile da lavare).
 export const METICCIO_DEFAULT_PROFILE: BreedProfile = { size: 'gigante', washDifficulty: 3 };
 
+/** Etichetta leggibile della specie (per "Altro" usa la specie libera se indicata). */
+export function petSpeciesLabel(species: PetSpecies | null | undefined, speciesOther?: string | null): string {
+  if (species === 'CAT') return 'Gatto';
+  if (species === 'OTHER') return speciesOther?.trim() || 'Altro';
+  return 'Cane';
+}
+
 export function isMeticcioBreed(name: string | null | undefined): boolean {
   return (name ?? '').trim().toLowerCase() === 'meticcio';
 }

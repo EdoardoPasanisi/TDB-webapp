@@ -157,11 +157,46 @@ export interface StoredDogRates {
   climatePricePerDay: number;
 }
 
+/**
+ * Specie che conta per lo sconto multi-pet: quella del pet se nota, altrimenti quella
+ * dell'alloggio scelto (il gattile è solo per gatti), altrimenti cane.
+ */
+function pricingSpeciesOf(
+  catalog: AccommodationCatalog,
+  dog: Pick<DogLite, 'species'> | null | undefined,
+  form: Pick<PerDogForm, 'accommodationType'> | null | undefined
+): 'DOG' | 'CAT' | 'OTHER' {
+  if (dog?.species === 'DOG' || dog?.species === 'CAT' || dog?.species === 'OTHER') return dog.species;
+  return findAccommodation(catalog, form?.accommodationType)?.species ?? 'DOG';
+}
+
+/**
+ * Per ogni pet della prenotazione, quanti pet della STESSA specie ci sono: è il numero
+ * che decide la fascia di prezzo (1 / 2 / 3+). Lo sconto multi-pet vale solo tra pet
+ * della stessa specie: due cani sì, un cane e un gatto no (ognuno paga la fascia "1").
+ */
+export function sameSpeciesCounts(args: {
+  catalog: AccommodationCatalog;
+  selectedDogIds: string[];
+  dogs: Array<Pick<DogLite, 'id' | 'species'>> | Map<string, Pick<DogLite, 'species'>>;
+  perDogForm: Record<string, Pick<PerDogForm, 'accommodationType'> | undefined>;
+}): Map<string, number> {
+  const { catalog, selectedDogIds, dogs, perDogForm } = args;
+  const lookup = (id: string) => (dogs instanceof Map ? dogs.get(id) : dogs.find((d) => d.id === id));
+  const speciesById = new Map(
+    selectedDogIds.map((id) => [id, pricingSpeciesOf(catalog, lookup(id), perDogForm[id])] as const)
+  );
+  const totals = new Map<string, number>();
+  for (const species of speciesById.values()) totals.set(species, (totals.get(species) ?? 0) + 1);
+  return new Map(selectedDogIds.map((id) => [id, totals.get(speciesById.get(id)!) ?? 1]));
+}
+
 function computeDogCosts(args: {
   catalog: AccommodationCatalog;
   dog: Pick<DogLite, 'size_category' | 'grooming_difficulty'>;
   form: PerDogForm;
   daysCount: number;
+  /** Pet della stessa specie nella prenotazione (vedi sameSpeciesCounts). */
   totalDogs: number;
   stored?: StoredDogRates;
 }) {
@@ -225,9 +260,10 @@ export function computePricing(args: {
 
   const dogsCount = selectedDogIds.length;
 
-  // Lo sconto multi-cane è incorporato nelle tariffe a scaglioni (tier) per numero di
-  // cani: niente sconto percentuale separato.
+  // Lo sconto multi-pet è incorporato nelle tariffe a scaglioni (tier) per numero di
+  // pet della stessa specie: niente sconto percentuale separato.
   const discountPercent = 0;
+  const tierCounts = sameSpeciesCounts({ catalog, selectedDogIds, dogs, perDogForm });
 
   let alloggioTotalFull = 0;
   let extrasTotalPerDogs = 0;
@@ -240,7 +276,7 @@ export function computePricing(args: {
     const dog = dogs.find((d) => d.id === dogId);
     if (!dog) continue;
 
-    const costs = computeDogCosts({ catalog, dog, form, daysCount, totalDogs: dogsCount });
+    const costs = computeDogCosts({ catalog, dog, form, daysCount, totalDogs: tierCounts.get(dogId) ?? 1 });
     alloggioTotalFull += costs.accommodation_subtotal;
     extrasTotalPerDogs += costs.extras_subtotal;
     climateTotal += costs.climate_subtotal;

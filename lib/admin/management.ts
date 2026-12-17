@@ -11,6 +11,7 @@ import {
   buildExtrasPayload,
   computeDaysCount,
   computePerDogTotals,
+  sameSpeciesCounts,
   computePricing,
 } from '@/lib/services/pensione/utils';
 import { DEFAULT_TAXI } from '@/lib/services/pensione/constants';
@@ -319,6 +320,7 @@ type OwnedDogRow = {
   id: string;
   owner_id: string;
   name: string;
+  species: DogLite['species'];
   size_category: DogLite['size_category'];
   grooming_difficulty: DogLite['grooming_difficulty'];
 };
@@ -357,7 +359,7 @@ export async function updateAdminPensioneBookingFull(
 
   const { data: ownedDogs, error: dogsError } = await supabaseAdmin
     .from('dogs')
-    .select('id, owner_id, name, size_category, grooming_difficulty')
+    .select('id, owner_id, name, species, size_category, grooming_difficulty')
     .in('id', input.selectedDogIds)
     .eq('owner_id', userId)
     .eq('is_active', true);
@@ -379,6 +381,7 @@ export async function updateAdminPensioneBookingFull(
         updated_at: null,
         size_category: dog.size_category ?? null,
         grooming_difficulty: dog.grooming_difficulty ?? null,
+        species: dog.species ?? null,
       },
     ])
   );
@@ -439,10 +442,17 @@ export async function updateAdminPensioneBookingFull(
 
   await supabaseAdmin.from('booking_dogs').delete().eq('booking_id', bookingId);
 
+  // Sconto multi-pet solo tra pet della stessa specie.
+  const tierCounts = sameSpeciesCounts({
+    catalog,
+    selectedDogIds: input.selectedDogIds,
+    dogs: dogMap,
+    perDogForm: input.perDogForm,
+  });
   const bookingDogsPayload = input.selectedDogIds.map((dogId) => {
     const dog = dogMap.get(dogId)!;
     const form = input.perDogForm[dogId];
-    const totals = computePerDogTotals({ catalog, dog, form, daysCount, totalDogs: input.selectedDogIds.length });
+    const totals = computePerDogTotals({ catalog, dog, form, daysCount, totalDogs: tierCounts.get(dogId) ?? 1 });
     return {
       booking_id: bookingId,
       dog_id: dogId,

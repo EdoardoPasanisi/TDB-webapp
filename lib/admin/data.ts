@@ -19,7 +19,7 @@ import type {
 } from '@/lib/admin/types';
 import { buildRequiredOwnerMissing } from '@/lib/admin/requirements';
 import { isConfirmedLikeStatus, lockDogsInfo } from '@/lib/services/pensione/persist';
-import { computePerDogTotals } from '@/lib/services/pensione/utils';
+import { computePerDogTotals, sameSpeciesCounts } from '@/lib/services/pensione/utils';
 import { loadAccommodationCatalog } from '@/lib/services/pensione/accommodationsServer';
 import { resolveDogBreedProfile } from '@/data/petBreeds';
 import type { DogLite, PerDogForm } from '@/lib/services/pensione/types';
@@ -1689,6 +1689,7 @@ export async function getAdminBookingDetail(
           return {
             dogId: dog.id,
             name: dog.name,
+            species: dog.species ?? null,
             breed: dog.breed ?? null,
             microchip: dog.microchip ?? null,
             sizeCategory: dog.size_category ?? null,
@@ -1803,6 +1804,7 @@ export async function getAdminBookingDetail(
         return {
           dogId: dog.id,
           name: dog.name,
+          species: dog.species ?? null,
           breed: dog.breed ?? null,
           microchip: dog.microchip ?? null,
           sizeCategory: dog.size_category ?? null,
@@ -2370,7 +2372,14 @@ async function recalcPensioneBookingsForDog(dogId: string): Promise<void> {
     if (rows.length === 0) continue;
 
     const dogMap = await loadDogsByIds(rows.map((row) => row.dog_id));
-    const totalDogs = rows.length;
+    // Sconto multi-pet solo tra pet della stessa specie (qui conta solo se manca la
+    // tariffa salvata: di norma resta quella già sulla prenotazione).
+    const tierCounts = sameSpeciesCounts({
+      catalog,
+      selectedDogIds: rows.map((row) => row.dog_id),
+      dogs: dogMap,
+      perDogForm: Object.fromEntries(rows.map((row) => [row.dog_id, { accommodationType: row.accommodation_type ?? '' }])),
+    });
 
     let alloggioTotalFull = 0;
     let extrasTotalPerDogs = 0;
@@ -2385,6 +2394,7 @@ async function recalcPensioneBookingsForDog(dogId: string): Promise<void> {
         updated_at: dog.updated_at ?? null,
         size_category: dog.size_category ?? null,
         grooming_difficulty: dog.grooming_difficulty ?? null,
+        species: dog.species ?? null,
       };
       // Tariffe alloggio e climatizzazione restano quelle salvate: qui cambia solo la
       // toelettatura, e un cambio prezzi nel catalogo non deve toccare prenotazioni già fatte.
@@ -2393,7 +2403,7 @@ async function recalcPensioneBookingsForDog(dogId: string): Promise<void> {
         dog: dogLite,
         form: perDogFormFromBookingDogRow(row),
         daysCount: Number(row.days_count ?? 0),
-        totalDogs,
+        totalDogs: tierCounts.get(row.dog_id) ?? 1,
         stored: {
           accommodationPricePerDay:
             row.accommodation_price_per_day != null ? Number(row.accommodation_price_per_day) : null,

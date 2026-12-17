@@ -13,6 +13,7 @@ import {
   buildExtrasPayload,
   computeDaysCount,
   computePerDogTotals,
+  sameSpeciesCounts,
   computePricing,
   validateTimeWindow,
 } from '@/lib/services/pensione/utils';
@@ -126,6 +127,8 @@ export function buildBookingDogsPayload(args: {
   daysCount: number;
 }): StoredBookingDogRow[] {
   const { catalog, bookingId, selectedDogIds, dogs, perDogForm, daysCount } = args;
+  // Sconto multi-pet solo tra pet della stessa specie.
+  const tierCounts = sameSpeciesCounts({ catalog, selectedDogIds, dogs, perDogForm });
 
   return selectedDogIds.map((dogId) => {
     const dog = dogs.get(dogId);
@@ -136,7 +139,7 @@ export function buildBookingDogsPayload(args: {
     }
 
     const extras = buildExtrasPayload(form, catalog);
-    const totals = computePerDogTotals({ catalog, dog, form, daysCount, totalDogs: selectedDogIds.length });
+    const totals = computePerDogTotals({ catalog, dog, form, daysCount, totalDogs: tierCounts.get(dogId) ?? 1 });
 
     return {
       booking_id: bookingId,
@@ -238,6 +241,7 @@ export async function loadAndPricePensioneBooking(args: {
         updated_at: null,
         size_category: dog.size_category ?? null,
         grooming_difficulty: dog.grooming_difficulty ?? null,
+        species: dog.species ?? null,
       },
     ])
   );

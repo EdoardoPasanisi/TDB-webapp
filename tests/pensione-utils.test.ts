@@ -8,6 +8,7 @@ import {
   computeGroomingPriceForDog,
   computePerDogTotals,
   computePricing,
+  sameSpeciesCounts,
   validateTimeWindow,
 } from '../lib/services/pensione/utils';
 import {
@@ -153,6 +154,62 @@ test('computePricing caps the multi-dog discount tier at 3 dogs', () => {
   // BOX 3+ cani = 81/giorno → 27/cane; oltre il 3° resta 27/cane → 4 × 27 = 108
   assert.equal(fourDogs.alloggioTotalFull, 108);
   assert.equal(fourDogs.totalPrice, 108);
+});
+
+test('computePricing applies the multi-pet discount only between pets of the same species', () => {
+  const makePet = (id: string, species: 'DOG' | 'CAT' | null) => ({
+    id,
+    name: id,
+    photo_path: null,
+    updated_at: null,
+    size_category: 'media' as const,
+    grooming_difficulty: 2 as const,
+    species,
+  });
+  const form = (accommodationType: string): PerDogForm => ({
+    accommodationType,
+    grooming: false,
+    vaccine: false,
+    trackingSessions: 0,
+    fitnessSessions: 0,
+    walkSessions: 0,
+    trekkingSessions: 0,
+    therapy: 'NO',
+    therapyNotes: '',
+  });
+
+  // Cane in Box + gatto in Gattile: nessuno sconto → 30 + 25.
+  const dogAndCat = computePricing({
+    catalog,
+    selectedDogIds: ['dog', 'cat'],
+    daysCount: 1,
+    dogs: [makePet('dog', 'DOG'), makePet('cat', 'CAT')],
+    perDogForm: { dog: form('BOX'), cat: form('CATTERY') },
+    taxiOption: 'NONE',
+    taxiDistanceBand: 'ENTRO_40',
+  });
+  assert.equal(dogAndCat.alloggioTotalFull, 55);
+
+  // Due cani + un gatto: i cani prendono la fascia "2" (54 → 27 a testa), il gatto la "1".
+  const twoDogsOneCat = computePricing({
+    catalog,
+    selectedDogIds: ['d1', 'd2', 'cat'],
+    daysCount: 1,
+    dogs: [makePet('d1', 'DOG'), makePet('d2', 'DOG'), makePet('cat', 'CAT')],
+    perDogForm: { d1: form('BOX'), d2: form('BOX'), cat: form('CATTERY') },
+    taxiOption: 'NONE',
+    taxiDistanceBand: 'ENTRO_40',
+  });
+  assert.equal(twoDogsOneCat.alloggioTotalFull, 54 + 25);
+
+  // Specie non caricata: si ricava dall'alloggio (Gattile = gatto).
+  const counts = sameSpeciesCounts({
+    catalog,
+    selectedDogIds: ['a', 'b', 'c'],
+    dogs: [makePet('a', null), makePet('b', null), makePet('c', null)],
+    perDogForm: { a: form('BOX'), b: form('CATTERY'), c: form('CATTERY') },
+  });
+  assert.deepEqual([...counts.entries()], [['a', 1], ['b', 2], ['c', 2]]);
 });
 
 test('computePerDogTotals and buildExtrasPayload keep per-dog bookkeeping aligned', () => {

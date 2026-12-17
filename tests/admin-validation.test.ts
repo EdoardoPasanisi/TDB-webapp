@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { buildRequiredDogMissing } from '../lib/admin/requirements';
 import assert from 'node:assert/strict';
 
 import {
@@ -196,4 +197,33 @@ test('sanitizeDogCardVisibilityPatch requires explicit booleans for dog card pre
       show_origin_breeds: false,
     }
   );
+});
+
+test('sanitizeDogInput rejects a breed that does not belong to the species', () => {
+  const base = {
+    name: 'Tattoo',
+    show_breed: true,
+    show_sex: true,
+    show_size: false,
+    show_microchip: false,
+    show_birth_date: false,
+    show_notes: false,
+    show_coat_color: false,
+    show_temperament: false,
+  };
+  assert.throws(() => sanitizeDogInput({ ...base, species: 'DOG', breed: 'Manx' }), /non è una razza di cane/);
+  assert.throws(() => sanitizeDogInput({ ...base, species: 'CAT', breed: 'Golden Retriever' }), /non è una razza di gatto/);
+  assert.equal(sanitizeDogInput({ ...base, species: 'CAT', breed: 'Manx' }).breed, 'Manx');
+  // Le razze di provenienza valgono solo per i cani.
+  assert.equal(
+    sanitizeDogInput({ ...base, species: 'CAT', breed: 'Manx', origin_breeds: ['Beagle'] }).origin_breeds,
+    null
+  );
+});
+
+test('buildRequiredDogMissing requires the microchip only for dogs', () => {
+  assert.deepEqual(buildRequiredDogMissing({ species: 'DOG', microchip: null }), ['Numero microchip']);
+  assert.deepEqual(buildRequiredDogMissing({ microchip: '' }), ['Numero microchip']);
+  assert.deepEqual(buildRequiredDogMissing({ species: 'CAT', microchip: null }), []);
+  assert.deepEqual(buildRequiredDogMissing({ species: 'OTHER', microchip: null }), []);
 });

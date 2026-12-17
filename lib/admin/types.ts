@@ -241,6 +241,7 @@ export type AdminBookingDetail = {
   dogs: Array<{
     dogId: string;
     name: string;
+    species: Dog['species'] | null;
     breed: string | null;
     microchip: string | null;
     sizeCategory: Dog['size_category'] | null;

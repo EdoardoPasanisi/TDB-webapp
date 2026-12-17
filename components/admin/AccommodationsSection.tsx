@@ -214,7 +214,7 @@ export function AccommodationsSection() {
       <CardContent className="space-y-3">
         <SectionHeader
           title="Alloggi e prezzi pensione"
-          subtitle="Prezzo totale al giorno in base a quanti cani porta lo stesso cliente (lo sconto per più cani è già dentro). Con la climatizzazione attiva, ogni cane in quell’alloggio paga il supplemento al giorno: il cliente lo vede nel preventivo e non può toglierlo. Vale per le prenotazioni create o modificate mentre è attiva."
+          subtitle="Prezzo totale al giorno in base a quanti pet della stessa specie porta lo stesso cliente (lo sconto per più pet è già dentro; un cane e un gatto insieme non hanno sconto). Con la climatizzazione attiva, ogni cane in quell’alloggio paga il supplemento al giorno: il cliente lo vede nel preventivo e non può toglierlo. Vale per le prenotazioni create o modificate mentre è attiva."
         />
 
         {/* Col form aperto l'errore compare sopra "Salva". */}

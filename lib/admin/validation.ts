@@ -1,4 +1,5 @@
 import { sanitizeFiscalCode } from '@/lib/validation/italy';
+import { findBreedProfileForSpecies } from '@/data/petBreeds';
 import type { AdminBookingKind, AdminDocumentStatus, AdminServiceKey, StaffRole } from '@/lib/admin/types';
 import type { BookingStatus } from '@/types/booking';
 import type { DogInput, DogSex, DogSize, PetSpecies, WashDifficulty } from '@/types/dog';
@@ -588,12 +589,23 @@ export function sanitizeDogInput(body: unknown): DogInput {
       ).slice(0, 8)
     : null;
 
+  // La razza deve appartenere alla lista della specie: niente razze feline su un cane
+  // (o viceversa), anche se il payload arriva da un client vecchio o manipolato.
+  const breed = isOther ? null : sanitizeOptionalText(body.breed, 80);
+  if (breed && !findBreedProfileForSpecies(species, breed)) {
+    throw new Error(
+      species === 'CAT'
+        ? `La razza "${breed}" non è una razza di gatto.`
+        : `La razza "${breed}" non è una razza di cane.`
+    );
+  }
+
   return {
     species,
     species_other: speciesOther,
     libretto_name: librettoName,
     name,
-    breed: isOther ? null : sanitizeOptionalText(body.breed, 80),
+    breed,
     size_category: sizeCategory as DogSize | null,
     grooming_difficulty: groomingDifficulty as WashDifficulty | null,
     sex: (sex as DogSex | null) ?? null,
@@ -603,7 +615,8 @@ export function sanitizeDogInput(body: unknown): DogInput {
     coat_color: sanitizeOptionalText(body.coat_color, 80),
     temperament,
     weight_kg: weightKg,
-    origin_breeds: originBreeds && originBreeds.length > 0 ? originBreeds : null,
+    // Razze di provenienza: solo per i cani (meticci).
+    origin_breeds: isDog && originBreeds && originBreeds.length > 0 ? originBreeds : null,
     show_weight: sanitizeBoolean(body.show_weight ?? false, 'Visibilità peso'),
     show_origin_breeds: sanitizeBoolean(body.show_origin_breeds ?? false, 'Visibilità razze d’origine'),
     show_breed: sanitizeBoolean(body.show_breed, 'Visibilità razza'),

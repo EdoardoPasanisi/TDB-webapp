@@ -39,6 +39,7 @@ import { SectionHeader } from '@/components/ui/SectionHeader';
 import { BookingEditModal } from '@/components/admin/BookingEditModal';
 import { useConfirm } from '@/components/admin/ConfirmProvider';
 import { buildDogCostLines } from '@/lib/services/pensione/breakdown';
+import { petSpeciesLabel } from '@/data/petBreeds';
 
 export function UserDetailModal({
   userId,
@@ -252,6 +253,7 @@ export function DogDetailModal({
       {state === 'ready' && detail ? (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
+            <SummaryBlock label="Tipo di pet" value={petSpeciesLabel(detail.dog.species, detail.dog.species_other)} />
             <SummaryBlock label="Razza" value={detail.dog.breed ?? '—'} />
             <SummaryBlock label="Taglia" value={detail.dog.size_category ?? '—'} />
             <SummaryBlock

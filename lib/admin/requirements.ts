@@ -1,6 +1,7 @@
 // Regole "dati mancanti" condivise client/server (nessun 'use client': usabile anche
 // nel data layer admin per calcolare i mancanti su dati reali senza esporre i valori).
 import type { Profile } from '@/types/profile';
+import type { PetSpecies } from '@/types/dog';
 
 export function buildRequiredOwnerMissing(profile: Profile | null | undefined): string[] {
   if (!profile) {
@@ -38,8 +39,15 @@ export function buildRequiredOwnerMissing(profile: Profile | null | undefined): 
   return missing;
 }
 
-export function buildRequiredDogMissing(dog: { microchip?: string | null } | null | undefined): string[] {
+/**
+ * Dati pet mancanti per la pensione. Il microchip è obbligatorio solo per i cani (come
+ * lato cliente): gatti e "altro" non lo richiedono. Specie assente = cane.
+ */
+export function buildRequiredDogMissing(
+  dog: { microchip?: string | null; species?: PetSpecies | null } | null | undefined
+): string[] {
   const missing: string[] = [];
-  if (!String(dog?.microchip ?? '').trim()) missing.push('Numero microchip');
+  const species = dog?.species ?? 'DOG';
+  if (species === 'DOG' && !String(dog?.microchip ?? '').trim()) missing.push('Numero microchip');
   return missing;
 }

@@ -248,6 +248,17 @@ export function DogForm({
 
   function changeSpecies(next: PetSpecies) {
     setSpecies(next);
+    // Tornando alla specie di partenza (in modifica) si ripristinano i dati salvati.
+    if (editableDog && next === editableDog.species) {
+      setBreed(editableDog.breed ?? '');
+      setSizeCategory(editableDog.size_category ?? null);
+      setGroomingDifficulty(editableDog.grooming_difficulty ?? null);
+      setOriginBreeds((editableDog.origin_breeds ?? []) as string[]);
+      setTemperament((editableDog.temperament ?? []) as string[]);
+      setSpeciesOther(editableDog.species_other ?? '');
+      setMicrochip(editableDog.microchip ?? '');
+      return;
+    }
     // Reset dei campi specie-dipendenti per evitare incoerenze.
     setBreed('');
     setSizeCategory(null);
@@ -398,7 +409,7 @@ export function DogForm({
       {infoLocked ? (
         <div className="ui-alertWarn">
           <p className="ui-body">
-            Alcune informazioni (nome sul libretto, razza, microchip e data di nascita) sono state
+            Alcune informazioni (tipo di pet, nome sul libretto, razza, microchip e data di nascita) sono state
             verificate e bloccate dallo staff e non sono più modificabili qui. Per correggerle
             contatta la struttura.
           </p>
@@ -475,16 +486,29 @@ export function DogForm({
         </Card>
       ) : null}
 
-      {/* Specie (nascosta quando pre-selezionata dal selettore tipo pet) */}
+      {/* Specie: nascosta quando pre-selezionata dal selettore tipo pet (creazione); in
+          modifica è sempre visibile, ma bloccata se lo staff ha verificato le info. */}
       {!lockSpecies ? (
         <Card>
           <CardContent className="space-y-2">
-            <Field label="Tipo di pet" required id="pet-species">
+            <Field
+              label="Tipo di pet"
+              required
+              id="pet-species"
+              hint={
+                isEdit && infoLocked
+                  ? 'Verificato dallo staff: per cambiarlo contatta la struttura.'
+                  : isEdit && editableDog && species !== editableDog.species
+                    ? 'Cambiando tipo di pet vanno reimpostati razza, taglia e temperamento.'
+                    : undefined
+              }
+            >
               <select
                 id="pet-species"
                 value={species}
                 onChange={(e) => changeSpecies(e.target.value as PetSpecies)}
                 className="ui-control ui-select"
+                disabled={isEdit && infoLocked}
               >
                 {SPECIES_OPTIONS.map((o) => (
                   <option key={o.value} value={o.value}>

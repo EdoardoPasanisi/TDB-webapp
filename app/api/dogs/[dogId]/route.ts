@@ -44,6 +44,14 @@ export async function PATCH(
     // "da libretto": nome sul libretto, razza, microchip, data di nascita (e taglia/difficoltà
     // derivate). Forziamo i valori esistenti ignorando quelli in arrivo.
     const locked = Boolean(existingDog.info_locked);
+    // Anche il tipo di pet fa parte delle info verificate: con il pet bloccato lo cambia
+    // solo lo staff dal gestionale.
+    if (locked && existingDog.species && dogInput.species !== existingDog.species) {
+      return NextResponse.json(
+        { error: 'Il tipo di pet è stato verificato dallo staff: per cambiarlo contatta la struttura.' },
+        { status: 400 }
+      );
+    }
     const breed = locked ? existingDog.breed ?? null : dogInput.breed;
     const originBreeds = locked ? (existingDog.origin_breeds as string[] | null) ?? null : dogInput.origin_breeds;
     // Eccezione: un campo bloccato ma ancora vuoto si può compilare (es. microchip mancante),
