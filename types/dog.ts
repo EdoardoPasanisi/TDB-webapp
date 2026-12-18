@@ -50,6 +50,10 @@ export type Dog = {
   info_locked?: boolean | null;
   info_locked_at?: string | null;
 
+  // Cane "ospite": creato da una prenotazione aziendale senza registrazione. Collegato
+  // all'azienda ma escluso dai pet registrati e dalle liste di selezione.
+  is_guest?: boolean | null;
+
   // ✅ NEW (soft start)
   photo_path?: string | null;
 

@@ -108,6 +108,10 @@ export function UsersTab({ canManage }: { canManage: boolean }) {
   const walletDue = Number(
     (detail?.profile as { wallet_due_eur?: number | null } | null)?.wallet_due_eur ?? 0
   );
+  const isCompanyDetail = detail?.profile?.account_type === 'COMPANY';
+  // I cani "ospite" delle aziende (creati dalle prenotazioni) non sono pet registrati:
+  // compaiono solo nelle prenotazioni.
+  const registeredDogs = (detail?.dogs ?? []).filter((dog) => !dog.is_guest);
 
   const buildListUrl = () =>
     isDeletedMode
@@ -518,7 +522,8 @@ export function UsersTab({ canManage }: { canManage: boolean }) {
                   </h2>
                   {canManage && detail.profile?.email ? <div className="ui-muted">{detail.profile.email}</div> : null}
                   <div className="flex flex-wrap gap-2">
-                    <span className="ui-accentPill">{detail.dogs.length} cani</span>
+                    {isCompanyDetail ? <span className="ui-accentPill">Azienda</span> : null}
+                    {!isCompanyDetail ? <span className="ui-accentPill">{registeredDogs.length} cani</span> : null}
                     {canManage ? <span className="ui-accentPill">{detail.activeTimeline.length} prenotazioni attive</span> : null}
                     {canManage ? <span className="ui-accentPill">{detail.historyTimeline.length} storico</span> : null}
                     {canManage && detail.pensioneBlocked ? (
@@ -643,6 +648,10 @@ export function UsersTab({ canManage }: { canManage: boolean }) {
               }
               onSubmit={saveProfile}
               submitError={profileSaveError}
+              canManageAccount={canManage}
+              onChangeAccountType={(value) =>
+                setProfileForm((current) => ({ ...current, account_type: value }))
+              }
               onStartEdit={async () => {
                 const ok = await confirm({
                   keyword: 'MODIFICA',
@@ -662,16 +671,23 @@ export function UsersTab({ canManage }: { canManage: boolean }) {
           <Card>
             <CardContent className="space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <SectionHeader title="Pet registrati" subtitle="Pet (cani, gatti, altro) collegati a questo cliente." />
+                <SectionHeader
+                  title="Pet registrati"
+                  subtitle={
+                    isCompanyDetail
+                      ? 'Azienda: i cani delle prenotazioni non vanno registrati (li trovi nelle singole prenotazioni).'
+                      : 'Pet (cani, gatti, altro) collegati a questo cliente.'
+                  }
+                />
                 {canManage ? (
                   <Button variant="secondary" className="ui-btnCompact shrink-0" onClick={() => setAddingDog(true)}>
                     Aggiungi pet
                   </Button>
                 ) : null}
               </div>
-              {detail.dogs.length ? (
+              {registeredDogs.length ? (
                 <div className="grid gap-3 md:grid-cols-2">
-                  {detail.dogs.map((dog) => (
+                  {registeredDogs.map((dog) => (
                     <Card key={dog.id} className="admin-listCard">
                       <CardContent className="space-y-1">
                         <button type="button" className="w-full text-left" onClick={() => setSelectedDogId(dog.id)}>

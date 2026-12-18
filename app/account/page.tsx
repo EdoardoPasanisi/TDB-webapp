@@ -28,7 +28,7 @@ import { SectionHeader } from '@/components/ui/SectionHeader';
 import { DocumentViewer, type DocumentViewerSource } from '@/components/ui/DocumentViewer';
 
 const PROFILE_SELECT =
-  'user_id, photo_path, first_name, last_name, phone, address_line, city, zip_code, province, email, fiscal_code, birth_date, dog_address_line, dog_city, dog_zip_code, dog_province, id_document_path, id_document_uploaded_at, id_document_back_path, id_document_back_uploaded_at, show_first_name_on_dog_card, show_last_name_on_dog_card, show_phone_on_dog_card, show_email_on_dog_card, show_address_on_dog_card, show_dog_address_on_dog_card';
+  'user_id, account_type, vat_number, photo_path, first_name, last_name, phone, address_line, city, zip_code, province, email, fiscal_code, birth_date, dog_address_line, dog_city, dog_zip_code, dog_province, id_document_path, id_document_uploaded_at, id_document_back_path, id_document_back_uploaded_at, show_first_name_on_dog_card, show_last_name_on_dog_card, show_phone_on_dog_card, show_email_on_dog_card, show_address_on_dog_card, show_dog_address_on_dog_card';
 const DOC_ACTION_WIDTH_CLASS = 'w-[132px]';
 const ADDRESS_SEARCH_MIN_CHARS = 3;
 const ADDRESS_SEARCH_DEBOUNCE_MS = 350;
@@ -61,6 +61,8 @@ const EMPTY_FORM: ProfileFormState = {
 
   fiscal_code: '',
   birth_date: '',
+  account_type: 'PRIVATE',
+  vat_number: '',
 
   dog_address_same_as_home: true,
   dog_address_line: '',
@@ -174,6 +176,8 @@ function initFormFromProfile(row: ProfileRow | null, fallbackEmail: string | nul
 
     fiscal_code: row?.fiscal_code ?? '',
     birth_date: row?.birth_date ?? '',
+    account_type: row?.account_type === 'COMPANY' ? 'COMPANY' : 'PRIVATE',
+    vat_number: row?.vat_number ?? '',
 
     dog_address_same_as_home: dogSame,
     ...dog,
@@ -878,7 +882,8 @@ export default function AccountPage() {
           }}
         />
 
-        {/* Documento identità — fronte + retro */}
+        {/* Documento identità — fronte + retro (non richiesto alle aziende) */}
+        {profile?.account_type !== 'COMPANY' ? (
         <Card>
           <CardContent className="space-y-3">
             <SectionHeader
@@ -1067,6 +1072,7 @@ export default function AccountPage() {
             ) : null}
           </CardContent>
         </Card>
+        ) : null}
       </div>
 
       <DocumentViewer source={documentViewer} onClose={() => setDocumentViewer(null)} />

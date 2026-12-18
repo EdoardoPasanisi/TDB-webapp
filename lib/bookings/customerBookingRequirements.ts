@@ -2,6 +2,7 @@ import type { PetSpecies } from '@/types/dog';
 
 // ── Proprietario ────────────────────────────────────────────────────────────
 export type CustomerBookingRequirementProfile = {
+  account_type?: string | null;
   first_name?: string | null;
   last_name?: string | null;
   phone?: string | null;
@@ -22,10 +23,13 @@ function isBlank(value: unknown): boolean {
 /**
  * Dati proprietario obbligatori per prenotare: nome, cognome, telefono, codice fiscale,
  * residenza completa, documento di identità caricato (anche se non ancora accettato).
+ * Le aziende (account_type COMPANY) prenotano senza questi dati: li gestisce lo staff.
  */
 export function getMissingRequiredOwnerBookingFields(
   profile: CustomerBookingRequirementProfile | null | undefined
 ): string[] {
+  if (profile?.account_type === 'COMPANY') return [];
+
   const missing: string[] = [];
 
   if (isBlank(profile?.first_name)) missing.push('Nome');

@@ -433,6 +433,27 @@ export function sanitizeProfilePatch(body: unknown): Partial<Profile> {
   return payload;
 }
 
+/**
+ * Campi account gestibili SOLO dallo staff: tipo account (privato/azienda) e partita IVA.
+ * Il PATCH del profilo lato cliente usa solo sanitizeProfilePatch e non li accetta.
+ */
+export function sanitizeAdminAccountPatch(body: unknown): Pick<Partial<Profile>, 'account_type' | 'vat_number'> {
+  if (!isPlainObject(body)) return {};
+  const payload: Pick<Partial<Profile>, 'account_type' | 'vat_number'> = {};
+
+  if (hasOwn(body, 'account_type')) {
+    const value = toTrimmedString(body.account_type).toUpperCase();
+    if (value !== 'PRIVATE' && value !== 'COMPANY') throw new Error('Tipo account non valido.');
+    payload.account_type = value;
+  }
+  if (hasOwn(body, 'vat_number')) {
+    const vat = toTrimmedString(body.vat_number).replace(/\s+/g, '').toUpperCase();
+    payload.vat_number = sanitizeOptionalText(vat, 32);
+  }
+
+  return payload;
+}
+
 export function sanitizeCreateUserInput(body: unknown): {
   email: string;
   password: string | null;
@@ -451,7 +472,7 @@ export function sanitizeCreateUserInput(body: unknown): {
   return {
     email,
     password: passwordRaw ? passwordRaw : null,
-    profile: sanitizeProfilePatch(body),
+    profile: { ...sanitizeProfilePatch(body), ...sanitizeAdminAccountPatch(body) },
   };
 }
 

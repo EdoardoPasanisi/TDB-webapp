@@ -37,6 +37,12 @@ import {
 } from '../utils';
 import { findHolidayTransitError, type ClosedDayOverride } from '../holidays';
 import {
+  MAX_GUEST_DOGS,
+  guestDogDefaultName,
+  newGuestDogId,
+  type GuestDogInput,
+} from '@/lib/bookings/guestDogTypes';
+import {
   formatBlockedAccommodationsMessage,
   selectedAccommodationBlocks,
   type AccommodationBlockPeriod,
@@ -99,7 +105,27 @@ type PensioneBookingDraft = {
   notes: string;
   selectedDogIds: string[];
   perDogForm: Record<string, PerDogForm>;
+  /** Solo aziende: cani della prenotazione non registrati. */
+  guestDogs?: GuestDogInput[];
 };
+
+function defaultPerDogForm(species: PetSpecies | null | undefined): PerDogForm {
+  return {
+    accommodationType: defaultAccommodationForSpecies(DEFAULT_ACCOMMODATIONS, species ?? 'DOG'),
+    grooming: false,
+    vaccine: false,
+    trackingSessions: 0,
+    fitnessSessions: 0,
+    walkSessions: 0,
+    trekkingSessions: 0,
+    therapy: '',
+    therapyNotes: '',
+  };
+}
+
+function newGuestDog(): GuestDogInput {
+  return { id: newGuestDogId(), name: null, species: 'DOG', size_category: null };
+}
 
 const EMPTY_TAXI_SERVICE_ADDRESS: TaxiServiceAddressForm = {
   dog_address_line: '',
@@ -221,6 +247,27 @@ export function usePensioneBooking() {
   const [dogs, setDogs] = useState<DogLite[]>([]);
   const [selectedDogIds, setSelectedDogIds] = useState<string[]>([]);
 
+  // Aziende: prenotano senza registrare i cani. I cani della prenotazione sono "ospiti"
+  // (id generato qui, nome/specie/taglia facoltativi) e il server li crea al salvataggio.
+  const [profileLoaded, setProfileLoaded] = useState(false);
+  const [isCompany, setIsCompany] = useState(false);
+  const [guestDogs, setGuestDogs] = useState<GuestDogInput[]>([]);
+  const guestDogLites = useMemo<DogLite[]>(
+    () =>
+      guestDogs.map((guest, index) => ({
+        id: guest.id,
+        name: guest.name?.trim() || guestDogDefaultName(index),
+        photo_path: null,
+        updated_at: null,
+        size_category: guest.size_category,
+        grooming_difficulty: null,
+        species: guest.species,
+      })),
+    [guestDogs]
+  );
+  // Cani su cui lavora il form: registrati (privati) oppure ospiti (aziende).
+  const bookingDogs = isCompany ? guestDogLites : dogs;
+
   // Form globale
   const [startDate, setStartDate] = useState<string>(() => getTodayISO());
   const [endDate, setEndDate] = useState<string>(() => getTodayISO());
@@ -261,8 +308,8 @@ export function usePensioneBooking() {
   // primo disponibile per la specie, e la climatizzazione si spegne dove l'alloggio non
   // la prevede. Altrimenti il server rifiuterebbe il salvataggio.
   const perDogForm = useMemo(
-    () => reconcilePerDogAccommodations(catalog, dogs, rawPerDogForm),
-    [catalog, dogs, rawPerDogForm]
+    () => reconcilePerDogAccommodations(catalog, bookingDogs, rawPerDogForm),
+    [catalog, bookingDogs, rawPerDogForm]
   );
 
   const normalizeSelectedDogIds = useCallback(
@@ -321,7 +368,7 @@ export function usePensioneBooking() {
           supabase
             .from('profiles')
             .select(
-              'first_name, last_name, phone, fiscal_code, address_line, city, zip_code, province, id_document_path, dog_address_line, dog_city, dog_zip_code, dog_province'
+              'account_type, first_name, last_name, phone, fiscal_code, address_line, city, zip_code, province, id_document_path, dog_address_line, dog_city, dog_zip_code, dog_province'
             )
             .eq('user_id', userId)
             .maybeSingle(),
@@ -364,7 +411,11 @@ export function usePensioneBooking() {
           libretto_name: d.libretto_name ?? null,
         }));
 
-      setDogs(dogList);
+      const company =
+        (profileData as { account_type?: string | null } | null)?.account_type === 'COMPANY';
+      setIsCompany(company);
+      // Le aziende non scelgono tra i pet registrati: usano solo cani ospite.
+      setDogs(company ? [] : dogList);
 
       // Mostra subito i dati proprietario mancanti (alert all'ingresso pensione).
       if (!profileError) {
@@ -393,7 +444,30 @@ export function usePensioneBooking() {
         };
       }
 
-      if (editBookingIdFromUrl) {
+      if (company) {
+        // Aziende: in modifica i cani arrivano dalla prenotazione (vedi effetto sotto);
+        // in creazione dalla bozza, altrimenti si parte con un cane.
+        if (!editBookingIdFromUrl) {
+          const nextDraftKey = buildPensioneBookingDraftKey(userId, null);
+          const draft = readBookingDraft<PensioneBookingDraft>(nextDraftKey);
+          const draftGuests = (draft?.guestDogs ?? []).filter((guest) => guest && typeof guest.id === 'string');
+          const guests = draftGuests.length > 0 ? draftGuests : [newGuestDog()];
+          const guestForms: Record<string, PerDogForm> = {};
+          for (const guest of guests) {
+            guestForms[guest.id] = { ...defaultPerDogForm(guest.species), ...(draft?.perDogForm?.[guest.id] ?? {}) };
+          }
+
+          setGuestDogs(guests);
+          setPerDogForm(guestForms);
+          setStartDate(draft?.startDate ?? getTodayISO());
+          setEndDate(draft?.endDate ?? getTodayISO());
+          setArrivalTime(draft?.arrivalTime ?? DEFAULT_TIMES.ARRIVAL);
+          setDepartureTime(draft?.departureTime ?? DEFAULT_TIMES.DEPARTURE);
+          setTaxiOption(draft?.taxiOption ?? DEFAULT_TAXI.option);
+          setNotes(draft?.notes ?? '');
+          setDraftKey(nextDraftKey);
+        }
+      } else if (editBookingIdFromUrl) {
         setPerDogForm(initialPerDog);
         if (dogList.length === 1) setSelectedDogIds([dogList[0].id]);
         else setSelectedDogIds([]);
@@ -415,6 +489,7 @@ export function usePensioneBooking() {
         setDraftKey(nextDraftKey);
       }
 
+      setProfileLoaded(true);
       setLoading(false);
     };
 
@@ -545,7 +620,8 @@ export function usePensioneBooking() {
   // Caricamento prenotazione in modifica
   useEffect(() => {
     const loadBookingToEdit = async () => {
-      if (!editBookingIdFromUrl) return;
+      // Aspetta il profilo: serve sapere se è un'azienda (cani ospite) o un privato.
+      if (!editBookingIdFromUrl || !profileLoaded) return;
 
       setLoadingEdit(true);
       setError(null);
@@ -641,8 +717,51 @@ export function usePensioneBooking() {
       const nextDraftKey = buildPensioneBookingDraftKey(userId, bookingData.id as string);
       const draft = readBookingDraft<PensioneBookingDraft>(nextDraftKey);
 
-      setSelectedDogIds(normalizeSelectedDogIds(draft?.selectedDogIds ?? dogIds, dogs));
-      setPerDogForm((prev) => mergeDraftPerDogForm(dogs, { ...prev, ...newPerDog }, draft?.perDogForm));
+      if (isCompany) {
+        // Aziende: i cani ospite della prenotazione (nome/specie/taglia attuali).
+        const { data: guestRows, error: guestError } = await supabase
+          .from('dogs')
+          .select('id, name, species, size_category')
+          .in('id', dogIds);
+
+        if (guestError) {
+          setError(humanizeErrorMessage(guestError, 'Non siamo riusciti a caricare i cani della prenotazione.'));
+          setLoadingEdit(false);
+          return;
+        }
+
+        const rowsById = new Map(
+          ((guestRows ?? []) as Array<{ id: string; name: string | null; species: PetSpecies | null; size_category: DogLite['size_category'] }>).map(
+            (row) => [row.id, row]
+          )
+        );
+        const storedGuests: GuestDogInput[] = dogIds.map((dogId) => {
+          const row = rowsById.get(dogId);
+          return {
+            id: dogId,
+            name: row?.name ?? null,
+            species: row?.species === 'CAT' ? 'CAT' : 'DOG',
+            size_category: row?.size_category ?? null,
+          };
+        });
+        const draftGuests = (draft?.guestDogs ?? []).filter((guest) => guest && typeof guest.id === 'string');
+        const guests = draftGuests.length > 0 ? draftGuests : storedGuests;
+
+        const guestForms: Record<string, PerDogForm> = {};
+        for (const guest of guests) {
+          guestForms[guest.id] = {
+            ...defaultPerDogForm(guest.species),
+            ...(newPerDog[guest.id] ?? {}),
+            ...(draft?.perDogForm?.[guest.id] ?? {}),
+          };
+        }
+
+        setGuestDogs(guests);
+        setPerDogForm(guestForms);
+      } else {
+        setSelectedDogIds(normalizeSelectedDogIds(draft?.selectedDogIds ?? dogIds, dogs));
+        setPerDogForm((prev) => mergeDraftPerDogForm(dogs, { ...prev, ...newPerDog }, draft?.perDogForm));
+      }
       setStartDate(draft?.startDate ?? (bookingData.start_date ?? ''));
       setEndDate(draft?.endDate ?? (bookingData.end_date ?? ''));
       setArrivalTime(draft?.arrivalTime ?? (bookingData.arrival_time ?? DEFAULT_TIMES.ARRIVAL));
@@ -655,12 +774,35 @@ export function usePensioneBooking() {
     };
 
     loadBookingToEdit();
-  }, [dogs, editBookingIdFromUrl, mergeDraftPerDogForm, normalizeSelectedDogIds, router]);
+  }, [dogs, editBookingIdFromUrl, isCompany, mergeDraftPerDogForm, normalizeSelectedDogIds, profileLoaded, router]);
 
-  const isSingleDog = dogs.length === 1;
+  const isSingleDog = !isCompany && dogs.length === 1;
   const effectiveSelectedDogIds = useMemo(
-    () => (isSingleDog && dogs[0] ? [dogs[0].id] : selectedDogIds),
-    [isSingleDog, dogs, selectedDogIds],
+    () =>
+      isCompany
+        ? guestDogs.map((guest) => guest.id)
+        : isSingleDog && dogs[0]
+          ? [dogs[0].id]
+          : selectedDogIds,
+    [isCompany, guestDogs, isSingleDog, dogs, selectedDogIds],
+  );
+
+  // ── Cani ospite (aziende) ──────────────────────────────────────────────────
+  const addGuestDog = useCallback(() => {
+    const guest = newGuestDog();
+    setGuestDogs((prev) => (prev.length >= MAX_GUEST_DOGS ? prev : [...prev, guest]));
+    setPerDogForm((prev) => ({ ...prev, [guest.id]: defaultPerDogForm(guest.species) }));
+  }, []);
+
+  const removeGuestDog = useCallback((guestId: string) => {
+    setGuestDogs((prev) => (prev.length <= 1 ? prev : prev.filter((guest) => guest.id !== guestId)));
+  }, []);
+
+  const updateGuestDog = useCallback(
+    (guestId: string, patch: Partial<Pick<GuestDogInput, 'name' | 'species' | 'size_category'>>) => {
+      setGuestDogs((prev) => prev.map((guest) => (guest.id === guestId ? { ...guest, ...patch } : guest)));
+    },
+    []
   );
 
   // Alloggio scelto chiuso nel periodo: avviso e invio disattivato finché non si cambia.
@@ -727,12 +869,12 @@ export function usePensioneBooking() {
       catalog,
       selectedDogIds: effectiveSelectedDogIds,
       daysCount,
-      dogs,
+      dogs: bookingDogs,
       perDogForm,
       taxiOption,
       taxiDistanceBand,
     });
-  }, [catalog, effectiveSelectedDogIds, daysCount, dogs, perDogForm, taxiOption, taxiDistanceBand]);
+  }, [catalog, effectiveSelectedDogIds, daysCount, bookingDogs, perDogForm, taxiOption, taxiDistanceBand]);
 
   useEffect(() => {
     if (!draftKey) return;
@@ -746,12 +888,15 @@ export function usePensioneBooking() {
       notes,
       selectedDogIds,
       perDogForm,
+      ...(isCompany ? { guestDogs } : {}),
     } satisfies PensioneBookingDraft);
   }, [
     arrivalTime,
     departureTime,
     draftKey,
     endDate,
+    guestDogs,
+    isCompany,
     notes,
     perDogForm,
     selectedDogIds,
@@ -769,7 +914,7 @@ export function usePensioneBooking() {
     const [{ data: profile, error: profileError }, hasUploadedIdentityDocument] = await Promise.all([
       supabase
         .from('profiles')
-        .select('first_name, last_name, phone, fiscal_code, address_line, city, zip_code, province, id_document_path')
+        .select('account_type, first_name, last_name, phone, fiscal_code, address_line, city, zip_code, province, id_document_path')
         .eq('user_id', userData.user.id)
         .maybeSingle(),
       loadHasUploadedIdentityDocument(userData.user.id),
@@ -799,9 +944,9 @@ export function usePensioneBooking() {
     setMissingRequiredFields([]);
     setMissingPetFields([]);
 
-    if (dogs.length === 0) return setError('Devi prima registrare almeno un pet.');
+    if (!isCompany && dogs.length === 0) return setError('Devi prima registrare almeno un pet.');
     if (effectiveSelectedDogIds.length === 0)
-      return setError('Seleziona almeno un pet per la prenotazione.');
+      return setError(isCompany ? 'Aggiungi almeno un cane alla prenotazione.' : 'Seleziona almeno un pet per la prenotazione.');
 
     if (!startDate) return setError('Seleziona la data di inizio.');
     if (!endDate) return setError('Seleziona la data di fine.');
@@ -826,11 +971,11 @@ export function usePensioneBooking() {
       const form = perDogForm[dogId];
       if (!form) continue;
       if (form.therapy === '') {
-        const dogName = dogs.find((d) => d.id === dogId)?.name ?? 'il cane';
+        const dogName = bookingDogs.find((d) => d.id === dogId)?.name ?? 'il cane';
         return setError(`Seleziona “Terapia in corso” (Sì/No) per ${dogName}.`);
       }
       if (form.therapy === 'YES' && !form.therapyNotes.trim()) {
-        const dogName = dogs.find((d) => d.id === dogId)?.name ?? 'il cane';
+        const dogName = bookingDogs.find((d) => d.id === dogId)?.name ?? 'il cane';
         return setError(
           `Hai selezionato terapia attiva per ${dogName}: inserisci i dettagli della terapia (farmaco, dose e orari).`
         );
@@ -853,7 +998,8 @@ export function usePensioneBooking() {
     }
 
     // Requisiti pet (anno di nascita; microchip + libretto per i cani).
-    const petMissing = buildMissingPetBookingFields(effectiveSelectedDogIds, dogs);
+    // Le aziende non hanno requisiti sui cani (sono ospiti, non registrati).
+    const petMissing = isCompany ? [] : buildMissingPetBookingFields(effectiveSelectedDogIds, dogs);
     if (petMissing.length > 0) {
       setMissingPetFields(petMissing);
       return;
@@ -902,6 +1048,7 @@ export function usePensioneBooking() {
         taxiDistanceBand,
         selectedDogIds: effectiveSelectedDogIds,
         perDogForm,
+        ...(isCompany ? { guestDogs } : {}),
       });
 
       setEditingBookingId(result.bookingId);
@@ -926,6 +1073,9 @@ export function usePensioneBooking() {
     }
   }, [
     dogs,
+    bookingDogs,
+    isCompany,
+    guestDogs,
     effectiveSelectedDogIds,
     startDate,
     endDate,
@@ -981,9 +1131,15 @@ export function usePensioneBooking() {
     missingRequiredFields,
     missingPetFields,
 
-    dogs,
+    dogs: bookingDogs,
     isSingleDog,
     effectiveSelectedDogIds,
+
+    isCompany,
+    guestDogs,
+    addGuestDog,
+    removeGuestDog,
+    updateGuestDog,
 
     startDate,
     endDate,

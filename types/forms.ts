@@ -1,4 +1,5 @@
 // types/forms.ts
+import type { AccountType } from '@/types/profile';
 
 export type ProfileFormState = {
   first_name: string;
@@ -16,6 +17,10 @@ export type ProfileFormState = {
   // Dati aggiuntivi (per liberatoria/servizi)
   fiscal_code: string;
   birth_date: string; // "YYYY-MM-DD"
+
+  // Tipo account e partita IVA: modificabili solo dallo staff
+  account_type: AccountType;
+  vat_number: string;
 
   // Indirizzo per ritiro/servizi (Taxi dog / indirizzo dei cani)
   dog_address_same_as_home: boolean; // UI-only

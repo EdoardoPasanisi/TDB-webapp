@@ -1,7 +1,19 @@
 // types/profile.ts
 
+// Tipo account: le aziende (COMPANY) prenotano senza dati anagrafici e senza registrare
+// i cani. Per le aziende first_name = ragione sociale, last_name = referente.
+export type AccountType = 'PRIVATE' | 'COMPANY';
+
+export function isCompanyAccount(profile: { account_type?: string | null } | null | undefined): boolean {
+  return profile?.account_type === 'COMPANY';
+}
+
 export interface Profile {
   user_id: string;
+
+  account_type?: AccountType | null;
+  /** Partita IVA (solo aziende). */
+  vat_number?: string | null;
 
   photo_path: string | null;
 

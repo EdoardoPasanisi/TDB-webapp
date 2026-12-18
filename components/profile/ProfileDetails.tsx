@@ -35,6 +35,9 @@ interface ProfileDetailsProps {
   onCancelEdit: () => void;
   /** Errore del salvataggio (validazione o server): mostrato sopra "Salva". */
   submitError?: string | null;
+  /** Solo gestionale: permette di cambiare tipo account (privato/azienda) e partita IVA. */
+  canManageAccount?: boolean;
+  onChangeAccountType?: (value: 'PRIVATE' | 'COMPANY') => void;
 }
 
 function formatAddressLine(
@@ -147,7 +150,13 @@ export function ProfileDetails({
   onStartEdit,
   onCancelEdit,
   submitError = null,
+  canManageAccount = false,
+  onChangeAccountType,
 }: ProfileDetailsProps) {
+  // Aziende: first_name = ragione sociale, last_name = referente; niente CF/data di nascita.
+  const isCompany = profileEditing
+    ? profileForm.account_type === 'COMPANY'
+    : profile?.account_type === 'COMPANY';
   const ownerNamePreview = `${profile?.first_name ?? ''} ${profile?.last_name ?? ''}`.trim();
 
   const homeAddressPreview = formatAddressLine(
@@ -168,7 +177,7 @@ export function ProfileDetails({
     <Card>
       <CardContent className="space-y-3">
         <SectionHeader
-          title="Dati personali"
+          title={isCompany ? 'Dati aziendali' : 'Dati personali'}
           subtitle={profile ? 'Gestisci i tuoi dati per servizi e documenti' : 'Completa i tuoi dati per continuare'}
           action={
             canEdit && !profileEditing ? (
@@ -189,15 +198,23 @@ export function ProfileDetails({
                   toneClass="border-[rgba(255,130,0,0.22)] bg-[linear-gradient(180deg,rgba(255,130,0,0.08),rgba(20,24,23,0.94))]"
                 >
                   <div className="space-y-2">
-                    <DetailRow label="Nome e cognome" value={ownerNamePreview || '—'} />
+                    {isCompany ? (
+                      <>
+                        <DetailRow label="Tipo account" value="Azienda" />
+                        <DetailRow label="Ragione sociale" value={profile.first_name ?? '—'} />
+                        <DetailRow label="Referente" value={profile.last_name ?? '—'} />
+                      </>
+                    ) : (
+                      <DetailRow label="Nome e cognome" value={ownerNamePreview || '—'} />
+                    )}
                     <DetailRow label="Telefono" value={profile.phone ?? '—'} />
                     <DetailRow label="Email" value={profile.email ?? userEmail ?? '—'} />
                   </div>
                 </DetailsBlock>
 
                 <DetailsBlock
-                  title="Residenza"
-                  subtitle="Riferimento anagrafico principale."
+                  title={isCompany ? 'Sede' : 'Residenza'}
+                  subtitle={isCompany ? 'Sede dell’azienda.' : 'Riferimento anagrafico principale.'}
                   toneClass="border-[rgba(59,130,246,0.22)] bg-[linear-gradient(180deg,rgba(59,130,246,0.08),rgba(20,24,23,0.94))]"
                 >
                   <DetailRow label="Indirizzo" value={homeAddressPreview || '—'} />
@@ -212,13 +229,19 @@ export function ProfileDetails({
                 </DetailsBlock>
 
                 <DetailsBlock
-                  title="Anagrafica"
-                  subtitle="Dati richiesti per liberatoria e gestione servizi."
+                  title={isCompany ? 'Dati fiscali' : 'Anagrafica'}
+                  subtitle={isCompany ? 'Dati dell’azienda.' : 'Dati richiesti per liberatoria e gestione servizi.'}
                   toneClass="border-[rgba(168,85,247,0.22)] bg-[linear-gradient(180deg,rgba(168,85,247,0.08),rgba(20,24,23,0.94))]"
                 >
                   <div className="space-y-2">
-                    <DetailRow label="Codice fiscale" value={profile.fiscal_code ?? '—'} />
-                    <DetailRow label="Data di nascita" value={profile.birth_date ?? '—'} />
+                    {isCompany ? (
+                      <DetailRow label="Partita IVA" value={profile.vat_number ?? '—'} />
+                    ) : (
+                      <>
+                        <DetailRow label="Codice fiscale" value={profile.fiscal_code ?? '—'} />
+                        <DetailRow label="Data di nascita" value={profile.birth_date ?? '—'} />
+                      </>
+                    )}
                   </div>
                 </DetailsBlock>
               </div>
@@ -231,14 +254,40 @@ export function ProfileDetails({
         ) : (
           <form onSubmit={onSubmit} className="space-y-4">
             <div className="space-y-4">
+              {canManageAccount && onChangeAccountType ? (
+                <div className="space-y-2">
+                  <div className={labelBase}>Tipo account</div>
+                  <div className="flex flex-wrap gap-2">
+                    {(['PRIVATE', 'COMPANY'] as const).map((type) => (
+                      <button
+                        key={type}
+                        type="button"
+                        onClick={() => onChangeAccountType(type)}
+                        className={[
+                          'rounded-full px-4 py-2 ui-body ui-clickable',
+                          profileForm.account_type === type ? 'ui-clickable--selected' : '',
+                        ].join(' ')}
+                      >
+                        {type === 'PRIVATE' ? 'Privato' : 'Azienda'}
+                      </button>
+                    ))}
+                  </div>
+                  {isCompany ? (
+                    <p className="ui-muted">
+                      L’azienda prenota pensione e asilo senza registrare i cani e senza dati anagrafici o documento.
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
               <DetailsBlock
                 title="Contatti"
-                subtitle="Le informazioni principali del proprietario."
+                subtitle={isCompany ? 'Le informazioni principali dell’azienda.' : 'Le informazioni principali del proprietario.'}
                 toneClass="border-[rgba(255,130,0,0.22)] bg-[linear-gradient(180deg,rgba(255,130,0,0.08),rgba(20,24,23,0.94))]"
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <label className={labelBase}>Nome</label>
+                    <label className={labelBase}>{isCompany ? 'Ragione sociale' : 'Nome'}</label>
                     <input
                       type="text"
                       value={profileForm.first_name}
@@ -248,7 +297,7 @@ export function ProfileDetails({
                   </div>
 
                   <div className="space-y-1">
-                    <label className={labelBase}>Cognome</label>
+                    <label className={labelBase}>{isCompany ? 'Referente' : 'Cognome'}</label>
                     <input
                       type="text"
                       value={profileForm.last_name}
@@ -280,8 +329,8 @@ export function ProfileDetails({
               </DetailsBlock>
 
               <DetailsBlock
-                title="Residenza"
-                subtitle="Riferimento principale dell’anagrafica."
+                title={isCompany ? 'Sede' : 'Residenza'}
+                subtitle={isCompany ? 'Sede dell’azienda.' : 'Riferimento principale dell’anagrafica.'}
                 toneClass="border-[rgba(59,130,246,0.22)] bg-[linear-gradient(180deg,rgba(59,130,246,0.08),rgba(20,24,23,0.94))]"
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -413,6 +462,30 @@ export function ProfileDetails({
                 </div>
               </DetailsBlock>
 
+              {isCompany ? (
+                <DetailsBlock
+                  title="Dati fiscali"
+                  subtitle="Dati dell’azienda."
+                  toneClass="border-[rgba(168,85,247,0.22)] bg-[linear-gradient(180deg,rgba(168,85,247,0.08),rgba(20,24,23,0.94))]"
+                >
+                  <div className="space-y-1">
+                    <label className={labelBase}>Partita IVA</label>
+                    {canManageAccount ? (
+                      <input
+                        type="text"
+                        value={profileForm.vat_number}
+                        onChange={(e) => onChangeText('vat_number', e.target.value)}
+                        className={`${inputBase} uppercase`}
+                      />
+                    ) : (
+                      <>
+                        <div className="ui-body">{profileForm.vat_number || '—'}</div>
+                        <p className="ui-muted">Per modificarla contatta la struttura.</p>
+                      </>
+                    )}
+                  </div>
+                </DetailsBlock>
+              ) : (
               <DetailsBlock
                 title="Anagrafica"
                 subtitle="Dati richiesti per documenti e liberatoria."
@@ -445,6 +518,7 @@ export function ProfileDetails({
                   </div>
                 </div>
               </DetailsBlock>
+              )}
             </div>
 
             <FormError message={submitError} />

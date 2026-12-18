@@ -737,7 +737,7 @@ export async function listAdminChatConversations(args?: {
       .from('profiles')
       .select('user_id, first_name, last_name, email, phone, city')
       .in('user_id', userIds),
-    supabaseAdmin.from('dogs').select('owner_id, name').in('owner_id', userIds).eq('is_active', true),
+    supabaseAdmin.from('dogs').select('owner_id, name').in('owner_id', userIds).eq('is_active', true).eq('is_guest', false),
     supabaseAdmin
       .from('chat_messages')
       .select('conversation_id, body, created_at')
@@ -848,6 +848,7 @@ export async function getAdminConversationDetail(
         .select('owner_id, name')
         .eq('owner_id', conversation.user_id)
         .eq('is_active', true)
+        .eq('is_guest', false)
         .order('name', { ascending: true }),
     ]);
 

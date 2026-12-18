@@ -522,6 +522,7 @@ async function getUserDogsProfile(userId: string) {
     .select('id, name, breed, size_category, grooming_difficulty, is_active')
     .eq('owner_id', userId)
     .eq('is_active', true)
+    .eq('is_guest', false)
     .order('name', { ascending: true });
 
   if (error) throw new Error(error.message);

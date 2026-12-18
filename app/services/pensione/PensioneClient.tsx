@@ -39,6 +39,11 @@ export default function PensioneClient() {
     updateTaxiServiceAddressField,
     setNotes,
     toggleDogSelection,
+    isCompany,
+    guestDogs,
+    addGuestDog,
+    removeGuestDog,
+    updateGuestDog,
     updatePerDogField,
     editingBookingId,
     handleCancelEdit,
@@ -84,6 +89,11 @@ export default function PensioneClient() {
       daysCount={daysCount}
       pricing={pricing}
       onToggleDog={toggleDogSelection}
+      guestDogsEditor={
+        isCompany
+          ? { guests: guestDogs, onAdd: addGuestDog, onRemove: removeGuestDog, onUpdate: updateGuestDog }
+          : null
+      }
       onChangeStartDate={setStartDate}
       onChangeEndDate={setEndDate}
       onChangeArrivalTime={setArrivalTime}
@@ -101,7 +111,7 @@ export default function PensioneClient() {
       <BookingSuccessScreen
         open={bookingSuccessOpen}
         onClose={dismissBookingSuccess}
-        reminder={LIBRETTO_REMINDER}
+        reminder={isCompany ? undefined : LIBRETTO_REMINDER}
       />
     </>
   );

@@ -31,6 +31,12 @@ import {
   selectedAccommodationBlocks,
 } from '@/lib/services/pensione/accommodationBlocks';
 import { loadClosedDayOverrides } from '@/lib/services/pensione/closedDaysServer';
+import {
+  GuestDogsError,
+  deleteUnusedGuestDogs,
+  parseGuestDogs,
+  upsertGuestDogs,
+} from '@/lib/bookings/guestDogs';
 import type {
   AccommodationKey,
   BookingDogExtras,
@@ -54,6 +60,7 @@ type OwnedDogRow = {
   libretto_name: string | null;
   size_category: DogLite['size_category'];
   grooming_difficulty: DogLite['grooming_difficulty'];
+  is_guest: boolean | null;
 };
 
 type StoredBookingRow = {
@@ -93,6 +100,9 @@ type StoredBookingDogRow = {
 };
 
 export async function POST(request: Request) {
+  // Cani ospite creati da questa richiesta (aziende): eliminati se il salvataggio fallisce.
+  const guestCleanup = { userId: '', ids: [] as string[] };
+
   try {
     const { userId } = await requireRequestUser(request);
 
@@ -155,7 +165,7 @@ export async function POST(request: Request) {
     ] = await Promise.all([
       supabaseAdmin
         .from('profiles')
-        .select('first_name, last_name, phone, fiscal_code, address_line, city, zip_code, province, id_document_path')
+        .select('account_type, first_name, last_name, phone, fiscal_code, address_line, city, zip_code, province, id_document_path')
         .eq('user_id', userId)
         .maybeSingle(),
       supabaseAdmin
@@ -199,24 +209,65 @@ export async function POST(request: Request) {
       );
     }
 
+    // Aziende: prenotano senza registrare i cani. Ogni cane della prenotazione arriva in
+    // `guestDogs` (id generato dal client + nome/specie/taglia facoltativi) e diventa un
+    // cane "ospite" dell'azienda prima del calcolo prezzi.
+    const isCompany =
+      (profile as { account_type?: string | null } | null)?.account_type === 'COMPANY';
+    const guestDogsRaw = isPlainObject(rawBody) ? rawBody.guestDogs : undefined;
+
+    if (guestDogsRaw !== undefined && !isCompany) {
+      return NextResponse.json(
+        { error: 'Solo i profili aziendali possono prenotare senza registrare i cani.' },
+        { status: 400 }
+      );
+    }
+
+    if (isCompany) {
+      const guestDogs = parseGuestDogs(guestDogsRaw);
+      if (!guestDogs) {
+        return NextResponse.json({ error: 'Indica almeno un cane per la prenotazione.' }, { status: 400 });
+      }
+      const guestIds = new Set(guestDogs.map((guest) => guest.id));
+      if (
+        guestIds.size !== input.selectedDogIds.length ||
+        !input.selectedDogIds.every((dogId) => guestIds.has(dogId))
+      ) {
+        return NextResponse.json({ error: 'Payload prenotazione non valido.' }, { status: 400 });
+      }
+      guestCleanup.userId = userId;
+      guestCleanup.ids = await upsertGuestDogs(userId, guestDogs);
+    }
+
+    // Da qui in poi ogni errore elimina i cani ospite appena creati.
+    const failJson = async (body: { error: string }, init?: ResponseInit) => {
+      if (guestCleanup.ids.length > 0) {
+        await deleteUnusedGuestDogs(guestCleanup.userId, guestCleanup.ids).catch(() => undefined);
+        guestCleanup.ids = [];
+      }
+      return NextResponse.json(body, init);
+    };
+
     const { data: ownedDogs, error: dogsError } = await supabaseAdmin
       .from('dogs')
-      .select('id, owner_id, name, species, microchip, birth_date, libretto_name, size_category, grooming_difficulty')
+      .select('id, owner_id, name, species, microchip, birth_date, libretto_name, size_category, grooming_difficulty, is_guest')
       .in('id', input.selectedDogIds)
       .eq('owner_id', userId)
       .eq('is_active', true);
 
     if (dogsError) {
-      return NextResponse.json({ error: 'Errore caricando i pet selezionati.' }, { status: 400 });
+      return await failJson({ error: 'Errore caricando i pet selezionati.' }, { status: 400 });
     }
 
     const ownedDogRows = (ownedDogs ?? []) as OwnedDogRow[];
     if (ownedDogRows.length !== input.selectedDogIds.length) {
-      return NextResponse.json({ error: 'Uno o più pet selezionati non sono validi.' }, { status: 400 });
+      return await failJson({ error: 'Uno o più pet selezionati non sono validi.' }, { status: 400 });
     }
 
     // Requisiti pet obbligatori (anno di nascita; microchip + libretto per i cani).
     for (const dog of ownedDogRows) {
+      // I cani ospite delle aziende non hanno requisiti (microchip, libretto, ...).
+      if (dog.is_guest) continue;
       const petMissing = getMissingRequiredPetBookingFields({
         name: dog.name,
         species: dog.species,
@@ -225,7 +276,7 @@ export async function POST(request: Request) {
         libretto_name: dog.libretto_name,
       });
       if (petMissing.length > 0) {
-        return NextResponse.json(
+        return await failJson(
           { error: `Completa i dati di ${dog.name} per prenotare: ${petMissing.join(', ')}.` },
           { status: 400 }
         );
@@ -237,7 +288,7 @@ export async function POST(request: Request) {
     const catalog = await loadAccommodationCatalog();
     const accommodationError = findAccommodationSelectionError(catalog, ownedDogRows, input);
     if (accommodationError) {
-      return NextResponse.json({ error: accommodationError }, { status: 400 });
+      return await failJson({ error: accommodationError }, { status: 400 });
     }
 
     // Alloggi chiusi dallo staff nel periodo (blocco "per alloggio").
@@ -249,7 +300,7 @@ export async function POST(request: Request) {
       catalog
     );
     if (blockedAccommodationMessage) {
-      return NextResponse.json({ error: blockedAccommodationMessage }, { status: 400 });
+      return await failJson({ error: blockedAccommodationMessage }, { status: 400 });
     }
 
     const dogMap = new Map<string, DogLite>(
@@ -277,7 +328,7 @@ export async function POST(request: Request) {
     });
 
     if (pricing.totalPrice <= 0) {
-      return NextResponse.json({ error: 'Impossibile calcolare il prezzo.' }, { status: 400 });
+      return await failJson({ error: 'Impossibile calcolare il prezzo.' }, { status: 400 });
     }
 
     const bookingPayload = buildBookingPayload({
@@ -307,11 +358,11 @@ export async function POST(request: Request) {
       const previousBookingRow = (previousBooking ?? null) as StoredBookingRow | null;
 
       if (previousBookingError || !previousBookingRow || previousBookingRow.service_type !== 'PENSIONE') {
-        return NextResponse.json({ error: 'Prenotazione non trovata.' }, { status: 404 });
+        return await failJson({ error: 'Prenotazione non trovata.' }, { status: 404 });
       }
 
       if (!EDITABLE_STATUSES.has(previousBookingRow.status ?? 'PENDING')) {
-        return NextResponse.json({ error: 'La prenotazione non è modificabile nello stato attuale.' }, { status: 400 });
+        return await failJson({ error: 'La prenotazione non è modificabile nello stato attuale.' }, { status: 400 });
       }
 
       const { data: previousBookingDogs, error: previousBookingDogsError } = await supabaseAdmin
@@ -322,7 +373,7 @@ export async function POST(request: Request) {
         .eq('booking_id', input.bookingId);
 
       if (previousBookingDogsError) {
-        return NextResponse.json({ error: 'Errore caricando il dettaglio prenotazione.' }, { status: 400 });
+        return await failJson({ error: 'Errore caricando il dettaglio prenotazione.' }, { status: 400 });
       }
 
       const previousBookingDogRows = (previousBookingDogs ?? []) as StoredBookingDogRow[];
@@ -334,7 +385,7 @@ export async function POST(request: Request) {
         .eq('user_id', userId);
 
       if (bookingUpdateError) {
-        return NextResponse.json({ error: 'Errore nel salvataggio della prenotazione.' }, { status: 400 });
+        return await failJson({ error: 'Errore nel salvataggio della prenotazione.' }, { status: 400 });
       }
 
       const { error: deleteDogsError } = await supabaseAdmin
@@ -344,7 +395,7 @@ export async function POST(request: Request) {
 
       if (deleteDogsError) {
         await supabaseAdmin.from('bookings').update(previousBookingRow).eq('id', input.bookingId).eq('user_id', userId);
-        return NextResponse.json({ error: 'Errore aggiornando il dettaglio per cane.' }, { status: 500 });
+        return await failJson({ error: 'Errore aggiornando il dettaglio per cane.' }, { status: 500 });
       }
 
       const nextBookingDogs = buildBookingDogsPayload({
@@ -365,9 +416,21 @@ export async function POST(request: Request) {
         if (previousBookingDogRows.length > 0) {
           await supabaseAdmin.from('booking_dogs').insert(previousBookingDogRows);
         }
-        return NextResponse.json(
+        return await failJson(
           { error: 'La prenotazione non è stata aggiornata correttamente. Riprova.' },
           { status: 500 }
+        );
+      }
+
+      guestCleanup.ids = []; // salvata: i cani ospite restano.
+
+      if (isCompany) {
+        // Cani ospite tolti dalla prenotazione: non servono più.
+        await deleteUnusedGuestDogs(
+          userId,
+          previousBookingDogRows
+            .map((row) => row.dog_id)
+            .filter((dogId) => !input.selectedDogIds.includes(dogId))
         );
       }
 
@@ -400,7 +463,7 @@ export async function POST(request: Request) {
       .single();
 
     if (bookingInsertError || !bookingInsert?.id) {
-      return NextResponse.json({ error: 'Errore nel salvataggio della prenotazione.' }, { status: 400 });
+      return await failJson({ error: 'Errore nel salvataggio della prenotazione.' }, { status: 400 });
     }
 
     const bookingId = String(bookingInsert.id);
@@ -419,11 +482,13 @@ export async function POST(request: Request) {
 
     if (bookingDogsError) {
       await supabaseAdmin.from('bookings').delete().eq('id', bookingId).eq('user_id', userId);
-      return NextResponse.json(
+      return await failJson(
         { error: 'La prenotazione principale è stata salvata, ma il dettaglio per cane non è andato a buon fine.' },
         { status: 500 }
       );
     }
+
+    guestCleanup.ids = []; // salvata: i cani ospite restano.
 
     try {
       await createManageStaffNotifications({
@@ -442,6 +507,14 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ bookingId });
   } catch (error) {
+    if (guestCleanup.ids.length > 0) {
+      await deleteUnusedGuestDogs(guestCleanup.userId, guestCleanup.ids).catch(() => undefined);
+    }
+
+    if (error instanceof GuestDogsError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+
     if (error instanceof RouteAuthError) {
       return routeAuthErrorResponse(error, {
         error: humanizeErrorMessage(error.message, 'Devi accedere per continuare con la prenotazione.'),

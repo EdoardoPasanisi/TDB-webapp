@@ -1,5 +1,6 @@
 import type { TaxiDistanceBand, TaxiOption } from '@/types/booking';
 import type { PerDogForm } from '@/lib/services/pensione/types';
+import type { GuestDogInput } from '@/lib/bookings/guestDogTypes';
 
 export type SavePensioneBookingInput = {
   bookingId?: string | null;
@@ -12,6 +13,8 @@ export type SavePensioneBookingInput = {
   taxiDistanceBand: TaxiDistanceBand;
   selectedDogIds: string[];
   perDogForm: Record<string, PerDogForm>;
+  /** Solo aziende: i cani della prenotazione (non registrati). Id = selectedDogIds. */
+  guestDogs?: GuestDogInput[];
 };
 
 export type SavePensioneBookingResult = {

@@ -18,6 +18,13 @@ export function buildRequiredOwnerMissing(profile: Profile | null | undefined): 
 
   const missing: string[] = [];
 
+  // Aziende: niente dati personali né documento; basta sapere chi sono e come contattarle.
+  if (profile.account_type === 'COMPANY') {
+    if (!String(profile.first_name ?? '').trim()) missing.push('Ragione sociale');
+    if (!String(profile.email ?? '').trim()) missing.push('Email');
+    return missing;
+  }
+
   if (!String(profile.first_name ?? '').trim()) missing.push('Nome');
   if (!String(profile.last_name ?? '').trim()) missing.push('Cognome');
   if (!String(profile.email ?? '').trim()) missing.push('Email');

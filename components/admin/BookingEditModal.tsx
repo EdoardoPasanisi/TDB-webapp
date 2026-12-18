@@ -135,7 +135,9 @@ export function BookingEditModal({
         );
 
         setDetail(bookingDetail);
-        setOwnerDogs(userDetail.dogs);
+        // Cani ospite (aziende): solo quelli di questa prenotazione, non tutto lo storico.
+        const bookingDogIds = new Set(bookingDetail.dogs.map((dog) => dog.dogId));
+        setOwnerDogs(userDetail.dogs.filter((dog) => !dog.is_guest || bookingDogIds.has(dog.id)));
 
         if (bookingDetail.kind === 'PENSIONE') {
           setStartDate(dateOf(bookingDetail.startAt));

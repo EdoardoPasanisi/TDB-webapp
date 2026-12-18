@@ -3,7 +3,7 @@ import { requireStaffAccess } from '@/lib/admin/auth';
 import { getAdminUserDetail, updateAdminUserProfile } from '@/lib/admin/data';
 import { setAdminUserDeleted } from '@/lib/admin/management';
 import { adminErrorResponse } from '@/lib/admin/route';
-import { assertUuid, sanitizeProfilePatch } from '@/lib/admin/validation';
+import { assertUuid, sanitizeAdminAccountPatch, sanitizeProfilePatch } from '@/lib/admin/validation';
 
 export async function GET(
   _request: Request,
@@ -35,10 +35,11 @@ export async function PATCH(
 
     const { userId } = await context.params;
     const normalizedUserId = assertUuid(userId, 'Utente');
-    const profile = await updateAdminUserProfile(
-      normalizedUserId,
-      sanitizeProfilePatch(await request.json().catch(() => null))
-    );
+    const body = await request.json().catch(() => null);
+    const profile = await updateAdminUserProfile(normalizedUserId, {
+      ...sanitizeProfilePatch(body),
+      ...sanitizeAdminAccountPatch(body),
+    });
     return NextResponse.json(profile);
   } catch (error) {
     return adminErrorResponse(error);

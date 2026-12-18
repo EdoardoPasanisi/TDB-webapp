@@ -2,6 +2,7 @@
 
 import { humanizeErrorMessage } from '@/lib/errors/humanize';
 import { supabase } from '@/lib/supabaseClient';
+import type { GuestDogInput } from '@/lib/bookings/guestDogTypes';
 import {
   getServiceSlotDogIds,
   loadServiceSlotDogSummaryMap,
@@ -160,6 +161,8 @@ export async function bookServiceSlotAtomic(args: {
   taxiDistanceKm: number | null;
   taxiPriceEur: number | null;
   notes?: string | null;
+  /** Solo aziende (asilo): cani della prenotazione non registrati, al posto di dogIds. */
+  guestDogs?: GuestDogInput[] | null;
 }): Promise<string> {
   const {
     slotId,
@@ -172,6 +175,7 @@ export async function bookServiceSlotAtomic(args: {
     taxiDistanceKm,
     taxiPriceEur,
     notes = null,
+    guestDogs = null,
   } = args;
 
   const response = await fetch('/api/service-slot-bookings', {
@@ -192,6 +196,7 @@ export async function bookServiceSlotAtomic(args: {
       taxiDistanceKm,
       taxiPriceEur,
       notes,
+      ...(guestDogs ? { guestDogs } : {}),
     }),
   });
 

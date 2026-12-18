@@ -199,6 +199,7 @@ export default function ProfileOverviewPage() {
           )
           .eq('owner_id', user.id)
           .eq('is_active', true)
+          .eq('is_guest', false)
           .order('name', { ascending: true });
 
         if (dogsError) setError(humanizeErrorMessage(dogsError, 'Non siamo riusciti a caricare i pet.'));

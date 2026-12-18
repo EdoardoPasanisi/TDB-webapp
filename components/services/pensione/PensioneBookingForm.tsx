@@ -21,6 +21,8 @@ import type { AddressSearchApiResponse, AddressSuggestion } from '@/lib/address/
 import { TaxiQuote } from '@/components/services/common/TaxiQuote';
 import { RequiredBookingProfileCard } from '@/components/services/common/RequiredBookingProfileCard';
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue';
+import { GuestDogsEditor } from '@/components/services/common/GuestDogsEditor';
+import type { GuestDogInput } from '@/lib/bookings/guestDogTypes';
 
 const ADDRESS_SEARCH_MIN_CHARS = 3;
 const ADDRESS_SEARCH_DEBOUNCE_MS = 350;
@@ -66,6 +68,17 @@ type Props = {
   pricing: PensionePricing;
 
   onToggleDog: (dogId: string) => void;
+
+  /**
+   * Profili aziendali: al posto della scelta tra i pet registrati, l'elenco dei cani
+   * "ospite" della prenotazione (nome/specie/taglia facoltativi).
+   */
+  guestDogsEditor?: {
+    guests: GuestDogInput[];
+    onAdd: () => void;
+    onRemove: (guestId: string) => void;
+    onUpdate: (guestId: string, patch: Partial<Pick<GuestDogInput, 'name' | 'species' | 'size_category'>>) => void;
+  } | null;
 
   onChangeStartDate: (v: string) => void;
   onChangeEndDate: (v: string) => void;
@@ -211,6 +224,7 @@ export function PensioneBookingForm(props: Props) {
     daysCount,
     pricing,
     onToggleDog,
+    guestDogsEditor = null,
     onChangeStartDate,
     onChangeEndDate,
     onChangeArrivalTime,
@@ -385,7 +399,20 @@ export function PensioneBookingForm(props: Props) {
         </Card>
       ) : null}
 
-      {dogs.length === 0 ? (
+      {guestDogsEditor ? (
+        <Card>
+          <CardContent className="ui-minw0">
+            <GuestDogsEditor
+              guests={guestDogsEditor.guests}
+              onAdd={guestDogsEditor.onAdd}
+              onRemove={guestDogsEditor.onRemove}
+              onUpdate={guestDogsEditor.onUpdate}
+            />
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {!guestDogsEditor && dogs.length === 0 ? (
         <Card>
           <CardContent className="space-y-2 ui-minw0">
             <div className="ui-h2">Pet</div>
@@ -399,7 +426,7 @@ export function PensioneBookingForm(props: Props) {
         </Card>
       ) : null}
 
-      {!isSingleDog && dogs.length > 0 ? (
+      {!guestDogsEditor && !isSingleDog && dogs.length > 0 ? (
         <Card>
           <CardContent className="space-y-3 ui-minw0">
             <div className="ui-minw0">

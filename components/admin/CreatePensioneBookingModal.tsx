@@ -20,6 +20,12 @@ import {
   validateTimeWindow,
 } from '@/lib/services/pensione/utils';
 import type { DogLite, PerDogForm } from '@/lib/services/pensione/types';
+import {
+  MAX_GUEST_DOGS,
+  guestDogDefaultName,
+  newGuestDogId,
+  type GuestDogInput,
+} from '@/lib/bookings/guestDogTypes';
 import type { PetSpecies } from '@/types/dog';
 import type { TaxiDistanceBand, TaxiOption } from '@/types/booking';
 
@@ -82,9 +88,28 @@ export function CreatePensioneBookingModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [dogs, setDogs] = useState<DogLite[]>([]);
+  const [registeredDogs, setDogs] = useState<DogLite[]>([]);
   const [selectedDogIds, setSelectedDogIds] = useState<string[]>([]);
   const [rawPerDogForm, setPerDogForm] = useState<Record<string, PerDogForm>>({});
+
+  // Aziende: cani "ospite" (non registrati) al posto dei pet del cliente.
+  const [isCompany, setIsCompany] = useState(false);
+  const [guestDogs, setGuestDogs] = useState<GuestDogInput[]>([]);
+  const dogs = useMemo<DogLite[]>(
+    () =>
+      isCompany
+        ? guestDogs.map((guest, index) => ({
+            id: guest.id,
+            name: guest.name?.trim() || guestDogDefaultName(index),
+            photo_path: null,
+            updated_at: null,
+            size_category: guest.size_category,
+            grooming_difficulty: null,
+            species: guest.species,
+          }))
+        : registeredDogs,
+    [isCompany, guestDogs, registeredDogs]
+  );
 
   const [startDate, setStartDate] = useState(getTodayISO());
   const [endDate, setEndDate] = useState(getTodayISO());
@@ -105,6 +130,8 @@ export function CreatePensioneBookingModal({
 
   const resetState = useCallback(() => {
     setDogs([]);
+    setIsCompany(false);
+    setGuestDogs([]);
     setSelectedDogIds([]);
     setPerDogForm({});
     setStartDate(getTodayISO());
@@ -129,7 +156,7 @@ export function CreatePensioneBookingModal({
       setLoading(true);
       setError(null);
       try {
-        const payload = await fetchAdminJson<{ dogs: AdminDogRow[] }>(
+        const payload = await fetchAdminJson<{ dogs: AdminDogRow[]; isCompany?: boolean }>(
           `/api/admin/pensione-bookings?userId=${encodeURIComponent(userId)}`
         );
         if (cancelled) return;
@@ -149,17 +176,14 @@ export function CreatePensioneBookingModal({
 
         const initialPerDog: Record<string, PerDogForm> = {};
         for (const dog of dogList) {
-          initialPerDog[dog.id] = {
-            accommodationType: defaultAccommodationForSpecies(DEFAULT_ACCOMMODATIONS, dog.species ?? 'DOG'),
-            grooming: false,
-            vaccine: false,
-            trackingSessions: 0,
-            fitnessSessions: 0,
-            walkSessions: 0,
-            trekkingSessions: 0,
-            therapy: 'NO',
-            therapyNotes: '',
-          };
+          initialPerDog[dog.id] = defaultStaffPerDogForm(dog.species ?? 'DOG');
+        }
+
+        if (payload.isCompany) {
+          const firstGuest = createGuestDog();
+          initialPerDog[firstGuest.id] = defaultStaffPerDogForm('DOG');
+          setIsCompany(true);
+          setGuestDogs([firstGuest]);
         }
 
         setDogs(dogList);
@@ -238,10 +262,30 @@ export function CreatePensioneBookingModal({
     };
   }, [open, taxiOption, taxiServiceAddress]);
 
-  const isSingleDog = dogs.length === 1;
+  const isSingleDog = !isCompany && dogs.length === 1;
   const effectiveSelectedDogIds = useMemo(
-    () => (isSingleDog && dogs[0] ? [dogs[0].id] : selectedDogIds),
-    [isSingleDog, dogs, selectedDogIds]
+    () =>
+      isCompany
+        ? guestDogs.map((guest) => guest.id)
+        : isSingleDog && dogs[0]
+          ? [dogs[0].id]
+          : selectedDogIds,
+    [isCompany, guestDogs, isSingleDog, dogs, selectedDogIds]
+  );
+
+  const addGuestDog = useCallback(() => {
+    const guest = createGuestDog();
+    setGuestDogs((prev) => (prev.length >= MAX_GUEST_DOGS ? prev : [...prev, guest]));
+    setPerDogForm((prev) => ({ ...prev, [guest.id]: defaultStaffPerDogForm('DOG') }));
+  }, []);
+  const removeGuestDog = useCallback((guestId: string) => {
+    setGuestDogs((prev) => (prev.length <= 1 ? prev : prev.filter((guest) => guest.id !== guestId)));
+  }, []);
+  const updateGuestDog = useCallback(
+    (guestId: string, patch: Partial<Pick<GuestDogInput, 'name' | 'species' | 'size_category'>>) => {
+      setGuestDogs((prev) => prev.map((guest) => (guest.id === guestId ? { ...guest, ...patch } : guest)));
+    },
+    []
   );
 
   // Alloggi e prezzi dal gestionale; le scelte si riallineano al catalogo corrente.
@@ -352,6 +396,7 @@ export function CreatePensioneBookingModal({
           taxiDistanceBand,
           selectedDogIds: effectiveSelectedDogIds,
           perDogForm,
+          ...(isCompany ? { guestDogs } : {}),
         }),
       });
       setSaving(false);
@@ -364,6 +409,8 @@ export function CreatePensioneBookingModal({
   }, [
     userId,
     dogs,
+    isCompany,
+    guestDogs,
     effectiveSelectedDogIds,
     startDate,
     endDate,
@@ -408,6 +455,11 @@ export function CreatePensioneBookingModal({
           daysCount={daysCount}
           pricing={pricing}
           onToggleDog={toggleDogSelection}
+          guestDogsEditor={
+            isCompany
+              ? { guests: guestDogs, onAdd: addGuestDog, onRemove: removeGuestDog, onUpdate: updateGuestDog }
+              : null
+          }
           onChangeStartDate={(v) => {
             setStartDate(v);
             setArrivalTime((current) => normalizeSundayTime(current, v));
@@ -430,4 +482,23 @@ export function CreatePensioneBookingModal({
       )}
     </ModalFrame>
   );
+}
+
+function createGuestDog(): GuestDogInput {
+  return { id: newGuestDogId(), name: null, species: 'DOG', size_category: null };
+}
+
+// Dal gestionale la terapia parte già su "No" (lo staff la cambia se serve).
+function defaultStaffPerDogForm(species: PetSpecies): PerDogForm {
+  return {
+    accommodationType: defaultAccommodationForSpecies(DEFAULT_ACCOMMODATIONS, species),
+    grooming: false,
+    vaccine: false,
+    trackingSessions: 0,
+    fitnessSessions: 0,
+    walkSessions: 0,
+    trekkingSessions: 0,
+    therapy: 'NO',
+    therapyNotes: '',
+  };
 }

@@ -9,15 +9,31 @@ import { Field } from '@/components/ui/Field';
 import { ModalFrame } from '@/components/admin/shared';
 import { EMPTY_PROFILE_FORM, buildProfilePayload } from '@/components/admin/shared';
 import type { ProfileFormState } from '@/types/forms';
+import type { AccountType } from '@/types/profile';
 
 type CreatedResult = { userId: string; tempPassword: string | null };
 
-const TEXT_FIELDS: Array<{ key: keyof ProfileFormState; label: string; placeholder?: string }> = [
+type TextField = { key: keyof ProfileFormState; label: string; placeholder?: string };
+
+const PRIVATE_FIELDS: TextField[] = [
   { key: 'first_name', label: 'Nome' },
   { key: 'last_name', label: 'Cognome' },
   { key: 'phone', label: 'Telefono' },
   { key: 'fiscal_code', label: 'Codice fiscale' },
   { key: 'address_line', label: 'Indirizzo' },
+  { key: 'city', label: 'Città' },
+  { key: 'zip_code', label: 'CAP' },
+  { key: 'province', label: 'Provincia' },
+];
+
+// Aziende: ragione sociale in first_name, referente in last_name (vedi migration
+// 20261218000000_company_accounts.sql). Niente data di nascita né codice fiscale personale.
+const COMPANY_FIELDS: TextField[] = [
+  { key: 'first_name', label: 'Ragione sociale *', placeholder: 'Es. Rossi Pet Srl' },
+  { key: 'vat_number', label: 'Partita IVA' },
+  { key: 'last_name', label: 'Referente', placeholder: 'Nome e cognome (facoltativo)' },
+  { key: 'phone', label: 'Telefono' },
+  { key: 'address_line', label: 'Sede — indirizzo' },
   { key: 'city', label: 'Città' },
   { key: 'zip_code', label: 'CAP' },
   { key: 'province', label: 'Provincia' },
@@ -32,6 +48,7 @@ export function CreateUserModal({
   onClose: () => void;
   onCreated: (userId: string) => void | Promise<void>;
 }) {
+  const [accountType, setAccountType] = useState<AccountType>('PRIVATE');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [form, setForm] = useState<ProfileFormState>({ ...EMPTY_PROFILE_FORM });
@@ -40,6 +57,7 @@ export function CreateUserModal({
   const [created, setCreated] = useState<CreatedResult | null>(null);
 
   const reset = () => {
+    setAccountType('PRIVATE');
     setEmail('');
     setPassword('');
     setForm({ ...EMPTY_PROFILE_FORM });
@@ -60,8 +78,14 @@ export function CreateUserModal({
     setError(null);
     try {
       // L'email è un campo separato: va dopo il payload profilo, che altrimenti la sovrascrive con null.
+      const isCompany = accountType === 'COMPANY';
+      const profilePayload = buildProfilePayload({ ...form, dog_address_same_as_home: true }, null);
       const payload = {
-        ...buildProfilePayload({ ...form, dog_address_same_as_home: true }, null),
+        ...profilePayload,
+        ...(isCompany
+          ? { fiscal_code: null, birth_date: null }
+          : { vat_number: null }),
+        account_type: accountType,
         email: email.trim(),
         password: password.trim() || undefined,
       };
@@ -102,6 +126,23 @@ export function CreateUserModal({
         </div>
       ) : (
         <div className="space-y-4">
+          <div className="flex flex-wrap gap-2">
+            {(['PRIVATE', 'COMPANY'] as const).map((type) => (
+              <button
+                key={type}
+                type="button"
+                onClick={() => setAccountType(type)}
+                className={['rounded-full px-4 py-2 ui-body ui-clickable', accountType === type ? 'ui-clickable--selected' : ''].join(' ')}
+              >
+                {type === 'PRIVATE' ? 'Privato' : 'Azienda'}
+              </button>
+            ))}
+          </div>
+          {accountType === 'COMPANY' ? (
+            <div className="ui-muted">
+              Le aziende prenotano pensione e asilo senza registrare i cani e senza dati anagrafici o documento.
+            </div>
+          ) : null}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Email" required>
               <input
@@ -121,31 +162,34 @@ export function CreateUserModal({
                 placeholder="min. 8 caratteri"
               />
             </Field>
-            {TEXT_FIELDS.map((entry) => (
+            {(accountType === 'COMPANY' ? COMPANY_FIELDS : PRIVATE_FIELDS).map((entry) => (
               <Field key={entry.key} label={entry.label}>
                 <input
                   type="text"
                   value={String(form[entry.key] ?? '')}
                   onChange={(event) => setField(entry.key, event.target.value)}
                   className="ui-control ui-input"
+                  placeholder={entry.placeholder}
                 />
               </Field>
             ))}
-            <Field label="Data di nascita">
-              <input
-                type="date"
-                value={form.birth_date}
-                onChange={(event) => setField('birth_date', event.target.value)}
-                className="ui-control ui-input"
-              />
-            </Field>
+            {accountType === 'PRIVATE' ? (
+              <Field label="Data di nascita">
+                <input
+                  type="date"
+                  value={form.birth_date}
+                  onChange={(event) => setField('birth_date', event.target.value)}
+                  className="ui-control ui-input"
+                />
+              </Field>
+            ) : null}
           </div>
           <FormError message={error} />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={handleClose} disabled={submitting}>
               Annulla
             </Button>
-            <Button type="button" variant="primary" onClick={() => void handleSubmit()} disabled={submitting || !email.trim()}>
+            <Button type="button" variant="primary" onClick={() => void handleSubmit()} disabled={submitting || !email.trim() || (accountType === 'COMPANY' && !form.first_name.trim())}>
               {submitting ? 'Creazione…' : 'Crea cliente'}
             </Button>
           </div>

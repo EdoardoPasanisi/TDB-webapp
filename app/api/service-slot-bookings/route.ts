@@ -14,6 +14,12 @@ import {
 import { createManageStaffNotifications } from '@/lib/admin/notifications';
 import { formatPersonName } from '@/lib/admin/utils';
 import { getServiceLabel, type ServiceType, type ServiceVariant } from '@/types/services';
+import {
+  GuestDogsError,
+  deleteUnusedGuestDogs,
+  parseGuestDogs,
+  upsertGuestDogs,
+} from '@/lib/bookings/guestDogs';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -71,6 +77,9 @@ function readErrorMessage(error: unknown, fallback: string): string {
 }
 
 export async function POST(request: Request) {
+  // Cani ospite creati da questa richiesta (aziende): eliminati se la prenotazione fallisce.
+  const guestCleanup = { userId: '', ids: [] as string[] };
+
   try {
     const { userId } = await requireRequestUser(request);
     const supabase = await createRequestSupabaseClient(request);
@@ -84,7 +93,7 @@ export async function POST(request: Request) {
     const passId = normalizeNullableUuid(body.passId);
     const serviceType = String(body.serviceType ?? '').trim() as ServiceType;
     const serviceVariant = parseVariant(body.serviceVariant);
-    const dogIds = parseDogIds(body.dogIds);
+    let dogIds = parseDogIds(body.dogIds);
     const creditsSpent = normalizeInteger(body.creditsSpent);
     const taxiEnabled = typeof body.taxiEnabled === 'boolean' ? body.taxiEnabled : null;
     const taxiDistanceKm = normalizeNonNegativeNumber(body.taxiDistanceKm);
@@ -101,7 +110,7 @@ export async function POST(request: Request) {
     ] = await Promise.all([
       supabase
         .from('profiles')
-        .select('first_name, last_name, phone, fiscal_code, address_line, city, zip_code, province, id_document_path')
+        .select('account_type, first_name, last_name, phone, fiscal_code, address_line, city, zip_code, province, id_document_path')
         .eq('user_id', userId)
         .maybeSingle(),
       supabase
@@ -145,6 +154,28 @@ export async function POST(request: Request) {
       );
     }
 
+    // Aziende: niente pet registrati. I cani arrivano in `guestDogs` (id generato dal client,
+    // nome facoltativo) e diventano cani "ospite" dell'azienda prima della prenotazione.
+    const isCompany = (profile as { account_type?: string | null } | null)?.account_type === 'COMPANY';
+    if (body.guestDogs !== undefined) {
+      if (!isCompany) {
+        return NextResponse.json(
+          { error: 'Solo i profili aziendali possono prenotare senza registrare i cani.' },
+          { status: 400 }
+        );
+      }
+      if (serviceType !== 'ASILO') {
+        return NextResponse.json({ error: 'Servizio non prenotabile senza registrare i cani.' }, { status: 400 });
+      }
+      const guestDogs = parseGuestDogs(body.guestDogs);
+      if (!guestDogs) {
+        return NextResponse.json({ error: 'Indica almeno un cane per la prenotazione.' }, { status: 400 });
+      }
+      guestCleanup.userId = userId;
+      guestCleanup.ids = await upsertGuestDogs(userId, guestDogs);
+      dogIds = guestDogs.map((guest) => guest.id);
+    }
+
     const { data, error } = await supabase.rpc('book_service_slot', {
       p_user_id: userId,
       p_slot_id: slotId,
@@ -160,9 +191,14 @@ export async function POST(request: Request) {
     });
 
     if (error) {
+      if (guestCleanup.ids.length > 0) {
+        await deleteUnusedGuestDogs(guestCleanup.userId, guestCleanup.ids).catch(() => undefined);
+        guestCleanup.ids = [];
+      }
       return NextResponse.json({ error: humanizeErrorMessage(error, 'Non siamo riusciti a completare la prenotazione del servizio.') }, { status: 400 });
     }
 
+    guestCleanup.ids = []; // prenotata: i cani ospite restano.
     const bookingId = String(data);
 
     try {
@@ -182,6 +218,14 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ bookingId });
   } catch (error) {
+    if (guestCleanup.ids.length > 0) {
+      await deleteUnusedGuestDogs(guestCleanup.userId, guestCleanup.ids).catch(() => undefined);
+    }
+
+    if (error instanceof GuestDogsError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+
     if (error instanceof RouteAuthError) {
       return routeAuthErrorResponse(error, {
         error: humanizeErrorMessage(error.message, 'Devi accedere per prenotare questo servizio.'),

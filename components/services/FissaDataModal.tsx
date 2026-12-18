@@ -24,6 +24,8 @@ import {
   getMissingRequiredCustomerBookingFields,
   type CustomerBookingRequirementProfile,
 } from '@/lib/bookings/customerBookingRequirements';
+import { GuestDogsEditor } from '@/components/services/common/GuestDogsEditor';
+import { MAX_GUEST_DOGS, newGuestDogId, type GuestDogInput } from '@/lib/bookings/guestDogTypes';
 import {
   buildSlotBookingDraftKey,
   clearBookingDraft,
@@ -141,12 +143,27 @@ function slotHalfLabel(startAtIso: string): 'Mattina' | 'Pomeriggio' {
   return minutes <= 13 * 60 ? 'Mattina' : 'Pomeriggio';
 }
 
+async function fetchIsCompany(userId: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('account_type')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error) return false;
+  return (data as { account_type?: string | null } | null)?.account_type === 'COMPANY';
+}
+
+function newGuest(): GuestDogInput {
+  return { id: newGuestDogId(), name: null, species: 'DOG', size_category: null };
+}
+
 async function fetchUserDogs(userId: string): Promise<DogLite[]> {
   const { data, error } = await supabase
     .from('dogs')
     .select('id, name, photo_path, updated_at')
     .eq('owner_id', userId)
     .eq('is_active', true)
+    .eq('is_guest', false)
     .order('name', { ascending: true });
 
   if (error) throw new Error(humanizeErrorMessage(error, 'Non siamo riusciti a caricare i pet.'));
@@ -274,6 +291,10 @@ export function FissaDataModal({
   const [dogs, setDogs] = useState<DogLite[]>([]);
   const [selectedDogIds, setSelectedDogIds] = useState<string[]>([]);
 
+  // Aziende (solo asilo): niente pet registrati, solo il numero di cani + nomi facoltativi.
+  const [isCompany, setIsCompany] = useState(false);
+  const [guestDogs, setGuestDogs] = useState<GuestDogInput[]>(() => [newGuest()]);
+
   // Taxi
   const [taxiEnabled, setTaxiEnabled] = useState(false);
   const [taxiDistance, setTaxiDistance] = useState<TaxiDistanceState>({ loading: false, error: null, km: null });
@@ -298,11 +319,14 @@ export function FissaDataModal({
     return true;
   }, [pass, needsDogs]);
 
+  const useGuestDogs = isCompany && pass?.serviceType === 'ASILO';
+
   const creditsToSpend = useMemo(() => {
     if (!pass) return 0;
     if (!needsDogs) return 1;
+    if (useGuestDogs) return Math.max(1, guestDogs.length);
     return Math.max(1, selectedDogIds.length);
-  }, [pass, needsDogs, selectedDogIds]);
+  }, [pass, needsDogs, useGuestDogs, guestDogs, selectedDogIds]);
 
   const isAsiloFull = useMemo(() => pass?.serviceType === 'ASILO' && pass?.serviceVariant === 'FULL', [pass]);
   const isAsiloHalf = useMemo(() => pass?.serviceType === 'ASILO' && pass?.serviceVariant === 'HALF', [pass]);
@@ -315,6 +339,7 @@ export function FissaDataModal({
     setSelectedDayKey(draft?.selectedDayKey ?? null);
     setSelectedSlotId(draft?.selectedSlotId ?? null);
     setSelectedDogIds(draft?.selectedDogIds ?? []);
+    setGuestDogs([newGuest()]);
     setTaxiEnabled(draft?.taxiEnabled ?? false);
     setTaxiDistance({ loading: false, error: null, km: null });
     setBookingState('idle');
@@ -356,9 +381,10 @@ export function FissaDataModal({
       setDogsState('loading');
       setDogsError(null);
       try {
-        const list = await fetchUserDogs(userId);
+        const [list, company] = await Promise.all([fetchUserDogs(userId), fetchIsCompany(userId)]);
         if (cancelled) return;
         setDogs(list);
+        setIsCompany(company);
         setDogsState('ready');
       } catch (e) {
         console.error(e);
@@ -520,7 +546,8 @@ export function FissaDataModal({
 
     if (pass.creditsRemaining < creditsToSpend) return false;
 
-    if (needsDogs && selectedDogIds.length === 0) return false;
+    if (needsDogs && !useGuestDogs && selectedDogIds.length === 0) return false;
+    if (needsDogs && useGuestDogs && guestDogs.length === 0) return false;
 
     if (taxiEnabled) {
       if (!taxiAllowed) return false;
@@ -533,6 +560,8 @@ export function FissaDataModal({
     selectedSlot,
     creditsToSpend,
     needsDogs,
+    useGuestDogs,
+    guestDogs,
     selectedDogIds,
     taxiEnabled,
     taxiAllowed,
@@ -549,11 +578,14 @@ export function FissaDataModal({
     setMissingWarn(null);
 
     try {
-      const warning = await computeMissingDataWarning({
-        userId,
-        needsDogs,
-        selectedDogIds,
-      });
+      // Aziende: nessun dato obbligatorio né avviso su microchip/anagrafica.
+      const warning = isCompany
+        ? { items: [], blocking: false }
+        : await computeMissingDataWarning({
+            userId,
+            needsDogs,
+            selectedDogIds,
+          });
 
       if (warning.blocking && warning.items.length > 0) {
         setMissingWarn(warning);
@@ -576,7 +608,8 @@ export function FissaDataModal({
         passId: null,
         serviceType: pass.serviceType,
         serviceVariant: pass.serviceVariant ?? null,
-        dogIds: needsDogs ? selectedDogIds : null,
+        dogIds: needsDogs && !useGuestDogs ? selectedDogIds : null,
+        guestDogs: needsDogs && useGuestDogs ? guestDogs : null,
         creditsSpent: creditsToSpend,
         taxiEnabled: taxiEnabled && taxiAllowed,
         taxiDistanceKm: taxiEnabled && taxiAllowed ? taxiDistance.km : null,
@@ -663,7 +696,24 @@ export function FissaDataModal({
                   })}
                 </div>
 
-                {needsDogs ? (
+                {needsDogs && useGuestDogs ? (
+                  <div className="pt-2">
+                    <GuestDogsEditor
+                      guests={guestDogs}
+                      showSpeciesAndSize={false}
+                      subtitle="Non serve registrarli: indica quanti sono. Il nome è facoltativo. Ogni cane usa un credito."
+                      onAdd={() =>
+                        setGuestDogs((prev) => (prev.length >= MAX_GUEST_DOGS ? prev : [...prev, newGuest()]))
+                      }
+                      onRemove={(guestId) =>
+                        setGuestDogs((prev) => (prev.length <= 1 ? prev : prev.filter((guest) => guest.id !== guestId)))
+                      }
+                      onUpdate={(guestId, patch) =>
+                        setGuestDogs((prev) => prev.map((guest) => (guest.id === guestId ? { ...guest, ...patch } : guest)))
+                      }
+                    />
+                  </div>
+                ) : needsDogs ? (
                   <div className="pt-2">
                     <div className="ui-body font-[var(--font-weight-bold)]">Seleziona pet</div>
 
